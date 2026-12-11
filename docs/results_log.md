@@ -182,7 +182,7 @@ judged@10 0.6379). GNN alone: 0.5430 / 0.3610 / 0.5224.
 
 ---
 
-## omplementarity diagnostics (src.eval.complementarity), dev
+## Complementarity diagnostics (src.eval.complementarity), dev
 
 Source: `logs/sparse/complementarity_{ft_pa05,rename04}_dev.log`, CSVs in `results/complementarity_*_dev.csv`.
 ρ = Spearman of per-topic nDCG′ (sparse alone vs neural alone). overlap@100 = Jaccard of relevant formulas
@@ -590,6 +590,76 @@ B.361 `F(x)=\int_a^xf(t)dt` 0.955 → 0.843.
 
 ---
 
+## TEST: pretrained GNN (gnn_best_rename04, unsupervised), 2026-12-11
+
+Sources: `logs/sparse/test_pretrained.log`, `logs/sparse/complementarity_rename04_test.log`,
+`results/complementarity_rename04_test.csv`, `logs/sparse/test_pretrained_extra.log`. Checkpoint fixed on dev in
+October (step 4,000, quick dev); pretraining uses no judgments, so nothing was retrained or selected on test.
+Needed torch + torch-geometric in the Ant venv, and graph_vocab.json + pretrain_graphs/ copied from mirage (the
+checkpoint's vocab_path points at ~/formula-retrieval/..., symlinked on Ant).
+
+### vs best BM25 (baseline = bm25_tree_pairs_unified, 0.7293 / 0.5227 / 0.6303, judged@10 0.7566)
+
+| Run | nDCG′ | MAP′ | P′@10 | judged@10 | Δ nDCG′ [95% CI] (p, W/L/T) | Δ MAP′ (p) | Δ P′@10 (p) |
+|---|---|---|---|---|---|---|---|
+| gnn_best_rename04 (pretrained) | 0.6327 | 0.4683 | 0.6474 | 0.5895 | −0.0967 [−0.1224, −0.0709] (0.000 *, 15/61/0) | −0.0544 (0.003 *) | +0.0171 (0.483) |
+| gnn_ft_final (fine-tuned) | 0.6606 | 0.5027 | 0.6803 | 0.6158 | −0.0687 [−0.0942, −0.0434] (0.000 *, 21/54/1) | −0.0201 (0.251) | +0.0500 (0.024 *) |
+| bm25 (baseline) | 0.6042 | 0.3959 | 0.5789 | 0.5697 | −0.1252 [−0.1690, −0.0837] (0.000 *, 15/61/0) | −0.1268 (0.000 *) | −0.0513 (0.034 *) |
+
+### Fused with the pretrained GNN (RRF), complementarity diagnostics
+
+| Sparse run | Alone nDCG′ | Fused nDCG′ | Fused MAP′ | Fused P′@10 | Δ neural (p) | Δ base (p) | ρ | overlap@100 | only@100 |
+|---|---|---|---|---|---|---|---|---|---|
+| bm25 | 0.6042 | 0.7020 | 0.5001 | 0.6461 | +0.0693 (0.000 *) | +0.0000 (1.000) | 0.55 | 0.352 | 5.86 |
+| bm25_latex_words | 0.3565 | 0.6282 | 0.4343 | 0.6263 | −0.0044 (0.702) | −0.0738 (0.000 *) | 0.28 | 0.185 | 2.41 |
+| bm25_latex_tokens | 0.6226 | 0.7153 | 0.5096 | 0.6434 | +0.0826 (0.000 *) | +0.0133 (0.116) | 0.56 | 0.343 | 6.61 |
+| bm25_slt_pairs | 0.6554 | 0.7266 | 0.5268 | 0.6474 | +0.0940 (0.000 *) | +0.0246 (0.002 *) | 0.62 | 0.379 | 7.57 |
+| bm25_opt_pairs | 0.6939 | 0.7308 | 0.5301 | 0.6408 | +0.0981 (0.000 *) | +0.0288 (0.003 *) | 0.62 | 0.431 | 7.08 |
+| bm25_opt_paths | 0.6885 | 0.7350 | 0.5393 | 0.6461 | +0.1023 (0.000 *) | +0.0330 (0.000 *) | 0.60 | 0.408 | 7.67 |
+| bm25_tree_pairs | 0.7063 | 0.7422 | 0.5378 | 0.6421 | +0.1096 (0.000 *) | +0.0402 (0.000 *) | 0.63 | 0.420 | 8.11 |
+| bm25_slt_pairs_unified | 0.6836 | 0.7244 | 0.5292 | 0.6500 | +0.0918 (0.000 *) | +0.0224 (0.006 *) | 0.65 | 0.424 | 7.86 |
+| bm25_opt_pairs_unified | 0.7044 | 0.7263 | 0.5349 | 0.6461 | +0.0937 (0.000 *) | +0.0243 (0.027 *) | 0.69 | 0.478 | 6.67 |
+| bm25_tree_pairs_unified | 0.7293 | 0.7410 | 0.5418 | 0.6474 | +0.1083 (0.000 *) | +0.0390 (0.000 *) | 0.71 | 0.479 | 8.07 |
+| tfidf_latex_words | 0.3284 | 0.6168 | 0.4346 | 0.6408 | −0.0158 (0.118) | −0.0852 (0.000 *) | 0.25 | 0.165 | 2.25 |
+| tfidf_slt_symbols | 0.5677 | 0.6840 | 0.4892 | 0.6434 | +0.0513 (0.000 *) | −0.0180 (0.001 *) | 0.47 | 0.326 | 5.12 |
+| tfidf_tree_pairs | 0.6732 | 0.7202 | 0.5200 | 0.6526 | +0.0876 (0.000 *) | +0.0182 (0.026 *) | 0.63 | 0.397 | 7.18 |
+
+### Extra measures, test (prime / standard)
+
+| Measure | tree_pairs_unified | gnn pretrained | gnn fine-tuned |
+|---|---|---|---|
+| bpref | 0.5057 | 0.4710 | 0.5021 |
+| nDCG@5 | 0.7198 / 0.6289 | 0.7566 / 0.6171 | 0.7569 / 0.6313 |
+| nDCG@10 | 0.7000 / 0.5883 | 0.7210 / 0.5308 | 0.7396 / 0.5520 |
+| nDCG@100 | 0.7334 / 0.4984 | 0.6359 / 0.3887 | 0.6638 / 0.4166 |
+| MAP@100 | 0.5227 / 0.2885 | 0.4683 / 0.2191 | 0.5027 / 0.2405 |
+| P@5 | 0.6947 / 0.6000 | 0.7342 / 0.5868 | 0.7447 / 0.5974 |
+| P@10 | 0.6303 / 0.5118 | 0.6474 / 0.4500 | 0.6803 / 0.4816 |
+| P@100 | 0.2871 / 0.1739 | 0.2268 / 0.1230 | 0.2425 / 0.1342 |
+
+### Observations (test, pretrained GNN)
+
+1. Like-for-like (no judgments on either side): best BM25 significantly beats the pretrained GNN on nDCG′ (+0.097,
+   61/15) and MAP′ (+0.054); P′@10 equal (−0.017, p = 0.48). Fine-tuning narrows the gap (nDCG′ −0.069, MAP′ n.s.)
+   and gives the GNN a significant P′@10 edge. Pretrained → fine-tuned: +0.028 nDCG′, +0.034 MAP′, +0.033 P′@10
+   (not tested directly).
+2. Generalisation absorbed without fine-tuning too: unified fuses worse than exact for all three trees (SLT
+   0.7266 → 0.7244, OPT 0.7308 → 0.7263, tree 0.7422 → 0.7410), overlap@100 rises every time (0.379 → 0.424,
+   0.431 → 0.478, 0.420 → 0.479). only@100 falls for OPT and tree, not SLT (7.57 → 7.86), as with the fine-tuned
+   GNN. Since the pretrained model never saw judgments, the absorption comes from pretraining (variable-renaming
+   views), not from supervision. Now holds on dev and test, with both GNNs.
+3. Complementarity shrinks as sparse improves: fusion adds +0.098 to the baseline (0.604 → 0.702) but +0.012 to
+   tree_pairs_unified (0.729 → 0.741). Best fused with pretrained: tree_pairs 0.742 (as with fine-tuned, 0.751).
+4. Sparse runs add more to the pretrained GNN (Δ neural tree_pairs_unified +0.108 vs +0.088 fine-tuned); ρ and
+   overlap with BM25 are lower for the pretrained model (baseline bm25 ρ 0.55 vs 0.61, overlap 0.352 vs 0.366):
+   fine-tuning moves the GNN toward what BM25 finds (as on dev).
+5. Same depth crossover as the fine-tuned GNN: pretrained leads at 5–10 under prime (nDCG′@10 0.721 vs 0.700), but
+   under standard measures BM25 leads at 10 (P@10 0.512 vs 0.450; nDCG@10 0.588 vs 0.531); BM25 leads at 100 under
+   both (nDCG′@100 0.733 vs 0.636; P′@100 0.287 vs 0.227). Pretrained judged@10 0.590.
+6. nDCG′@10: pretrained 0.721, fine-tuned 0.740, SSEmb alone 0.734 (as reported), SSEmb + Approach0 0.784.
+
+---
+
 ## Text-context extraction
 
 `python -m src.baselines.text extract` over Posts.V1.3.xml, 292 s with 12 workers.
@@ -610,7 +680,7 @@ B.361 `F(x)=\int_a^xf(t)dt` 0.955 → 0.843.
 | System | Dev nDCG′ / MAP′ / P′@10 | Test nDCG′ / MAP′ / P′@10 |
 |---|---|---|
 | BM25 (slt_symbols) | 0.514 / 0.314 / 0.452 | 0.604 / 0.396 / 0.579 |
-| Pretrained GNN (gnn_best_rename04) | 0.528 / 0.331 / 0.486 | — |
+| Pretrained GNN (gnn_best_rename04) | 0.528 / 0.331 / 0.486 | 0.633 / 0.468 / 0.647 (run 2026-12-11) |
 | Fine-tuned GNN (dev: gnn_best_ft_pa05; test: gnn_ft_final) | 0.543 / 0.361 / 0.522 | 0.661 / 0.503 / 0.680 |
 | RRF BM25 + fine-tuned GNN | 0.599 / 0.388 / 0.522 | 0.715 / 0.517 / 0.642 |
 | Reranked (structural features) | CV 0.610 / 0.406 / 0.547 | 0.728 / 0.548 / 0.675 |

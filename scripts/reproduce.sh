@@ -31,8 +31,9 @@
 #                reranker trained with the dev-selected C / depth / α
 #   test         ARQMath-3, once: BM25, GNN, RRF, rerank, comparison, official cross-check  (--test)
 #   published    score the 20 published ARQMath-3 runs (validation of the evaluation)    (--test)
-#   sparse_test  sparse study on ARQMath-3: every variant alone and fused, the dev-selected
-#                hybrid, head-to-head with published runs, extra measures, failure analysis (--test)
+#   sparse_test  sparse study on ARQMath-3: every variant alone and fused with both GNNs (the
+#                pretrained one is run on test here), the dev-selected hybrid, head-to-head with
+#                published runs, extra measures, failure analysis (--test)
 #
 # Settings carried from dev to the final models are read from the dev outputs, not hard-coded:
 # the fine-tuning step from checkpoints/finetune_pa05/best_ft_pa05.pt and the reranker setting from
@@ -316,19 +317,25 @@ stage_sparse_test() {
   runs=($(sparse_runs test))
   run mkdir -p runs/fusion results
 
-  # Every variant alone and fused with the final GNN (nothing is selected on test)
+  # Every variant alone and fused with each GNN (nothing is selected on test); the pretrained GNN's
+  # checkpoint was fixed on dev and uses no judgments, so it needs no retraining
+  run "$PY" -m src.model.retrieve --checkpoint checkpoints/pretrain_rename04/best_rename04.pt --split test
   run "$PY" -m src.eval.compare "${runs[@]}" --split test
+  run "$PY" -m src.eval.compare "$best" runs/gnn_best_rename04_test.tsv runs/gnn_ft_final_test.tsv runs/bm25_test.tsv \
+      --split test
   run "$PY" -m src.eval.complementarity --split test --neural runs/gnn_ft_final_test.tsv \
       --csv results/complementarity_ft_final_test.csv "${runs[@]}"
+  run "$PY" -m src.eval.complementarity --split test --neural runs/gnn_best_rename04_test.tsv \
+      --csv results/complementarity_rename04_test.csv "${runs[@]}"
 
-  # The dev-selected systems against the GNN, the earlier systems and published runs
+  # The dev-selected systems against the GNN, the baseline fusion (bm25 + GNN) and published runs
   run "$PY" -m src.eval.fuse "$best" runs/gnn_ft_final_test.tsv --method rrf --run-id "rrf_${BEST_SPARSE}_ft_final" \
       --out "$hybrid" --split test
-  run "$PY" -m src.eval.compare "$best" runs/gnn_ft_final_test.tsv runs/rrf_final_test.tsv runs/reranked_final_test.tsv \
-      "$hybrid" "${PUBLISHED[@]}" --split test
-  run "$PY" -m src.eval.compare "$hybrid" runs/reranked_final_test.tsv runs/rrf_final_test.tsv "${PUBLISHED[@]}" \
+  run "$PY" -m src.eval.compare "$best" runs/gnn_ft_final_test.tsv runs/rrf_final_test.tsv "$hybrid" "${PUBLISHED[@]}" \
       --split test
-  run "$PY" -m src.eval.extra_metrics runs/bm25_test.tsv "$best" runs/gnn_ft_final_test.tsv "$hybrid" --split test
+  run "$PY" -m src.eval.compare "$hybrid" runs/rrf_final_test.tsv "${PUBLISHED[@]}" --split test
+  run "$PY" -m src.eval.extra_metrics runs/bm25_test.tsv "$best" runs/gnn_best_rename04_test.tsv runs/gnn_ft_final_test.tsv \
+      "$hybrid" --split test
 
   # Where the best sparse run beats or loses to the GNN, and to the baseline
   run "$PY" -m src.eval.failure_analysis --split test "$best" runs/gnn_ft_final_test.tsv
