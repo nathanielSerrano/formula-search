@@ -7,7 +7,7 @@
 
 \begin{document}
 
-\title{test}
+\title{How Far Can BM25 Go? Structural Representations for Math Formula Retrieval}
 
 \author{Nathaniel Serrano}
 \affiliation{%
@@ -34,7 +34,159 @@
 \section{Methodology}
 \label{sec:method}
 
+Figure~\ref{fig:system} gives an overview of the systems we compare. All of them 
+retrieve from the same corpus and are evaluated in the same manner. Every 
+configuration choice was made on a development split before the test split was used. 
+
 \input{figures/system.tex}
+
+\subsection{Collection, Topics, and Protocol}
+We use the ARQMath collection~\cite{zanibbi2020arqmath,mansouri2022arqmath3}: questions 
+and answers from Math Stack Exchange (2010--2018), containing 28.3 million formula 
+instances. ARQMath provides each formula in \LaTeX{} and as Presentation and Content 
+MathML, from which we build its symbol layout tree (SLT) and operator tree 
+(OPT)~\cite{zanibbi2012recognition}. Task~2, formula retrieval, judges and deduplicates 
+results by \emph{visual ID}, which groups formulas that look identical. We therefore 
+index one representative instance per visual ID, perferring instances that have both 
+trees, which gives 8,416,812 retrievable formulas. A topic is a question post with 
+one marked query formula. Assessors graded the pooled formulas from 0 (not relevant) 
+to 3 (highly relevant); grades 2 and 3 count as relevant. 
+
+We use the three ARQMath editions as training, development, and test sets. ARQMath-1 
+(74 topics) is used only to fine-tune the neural baseline. ARQMath-2 (58 judged topics) 
+is the development set, on which every representation, fusion, and text configuration 
+was compared and selected. ARQMath-3 (76 judged topics) is the test set, used once 
+with the configurations fixed on dev. The final neural model is retrained on 
+ARQMath-1 and~2 and stopped at the training step selected on dev. ARQMath-1 judgments 
+refer to an older grouping of visual IDs, so we map each judged formula to its current 
+visual ID, keeping the highest grade when several judged formulas fall into one. 
+
+\subsection{Formula Preprocessing and Representations}
+\label{sec:representations}
+Every formula, and every query formula, is turned into a bag of index terms (Figure~\ref{fig:system}, top). 
+We compare representations taken from three sources.
+
+\paragraph{\LaTeX.} \emph{\LaTeX{} words} lowercases the \LaTeX{} string and keeps runs 
+of letters and digits. This is what a text search engine sees: commands lose their 
+backslash and operators disappear (\verb|\frac{a}{b}| becomes \textit{frac a b}). 
+\emph{\LaTeX{} tokens} instead splits \LaTeX{} into commands, single letters, numbers, 
+and operator characters (including \verb|^| and \verb|_|), drops braces and spacing or 
+sizing commands, and indexes unigrams and bigrams.
+
+\paragraph{Symbol layout trees.} The SLT records what a formula looks like: its nodes 
+are the visible symbols and its edges are the spatial relations (next, superscript, 
+subscript, above, below, within a radical, and so on). We drop layout wrappers and 
+invisible operators such as function application, and normalize symbols to Unicode 
+NFKC. Our basline, \emph{SLT symbols}, indexes the leaf symbols in reading order 
+together with adjacent bigrams. \emph{SLT pairs} indexes every node label and every 
+edge as a (parent, relation, child) triple, for example $x \xrightarrow{\text{sup}} 2$ 
+for $x^2$, in the spirit of symbol-pair retrieval~\cite{stalnaker2015pairs}. 
+
+\paragraph{Operator trees.} The OPT records what a formula means: each operator 
+application is a node labeled labeled with its operator, with edges to its arguments. 
+Arguments of commutative operators (addition, multiplication, equality, and others) 
+share one unordered edge type; all other argumnets are positional, so $a-b$ and 
+$b-a$ differ. \emph{OPT pairs} indexes node labels and (operator, argument, role, 
+operand) triples. \emph{OPT paths} indexes node labels and the paths from each 
+leaf towards the root, up to three edges long, similar to the leaf-root paths of 
+Approach0~\cite{zhong2019leafroot}. \emph{Tree pairs} puts SLT pairs and OPT pairs 
+in one bag, so that a formula can match on appearance, meaning, or both.
+
+\paragraph{Generalization.} Notation varies: for most information needs, $x^2-y$ 
+and $a^2-b$ are the same formula. The \emph{generalized} version of a tree representation 
+adds a second copy of every node and pair term in which single-letter Latin and Greek 
+variables (except the constants $e$, $i$, and $\pi$) become \textsc{var} and numbers 
+become \textsc{num}. The exact terms are kept, so an exact match still scores higher 
+than a match up to renaming. Every term is prefixed with its tree and level, so 
+terms of different kinds never collide. A formula whose tree cannot be built falls 
+back to \LaTeX{} tokens, so no formula is left without terms. Table~\ref{tab:representations} 
+lists the average number of terms per formula and the index sizes. The largest index, 
+generalized tree pairs, averages 135 terms per formula, has a vocabulary of 2.7 million 
+terms, and takes 2.2\,GB, about half the size of the neural baseline's embedding cache. 
+
+\subsection{Ranking Functions}
+Each representation is stored in an inverted index and ranked with BM25~\cite{robertson2009bm25} 
+($k_1 = 1.2$, $b = 0.75$) or with TF-IDF, using document weights $(1+\ln \mathit{tf}) 
+\cdot \ln(N/\mathit{df})$ normalized to unit length and query weights $(1+\ln \mathit{qtf}) 
+\cdot \mathit{idf}$. We do not tune the BM25 parameters: all representations use the 
+same defaults, so differences between them come from the representation alone. Every 
+run returns the top 1{,}000 visual IDs per topic.
+
+\subsection{Neural Baseline: Dual Branch Graph Encoder}
+Our neural baseline is a dual-branch graph encoder in the family of recent contrastive 
+formula embeddings~\cite{wang2024gcl,amador2025contrastive,li2026ssemb} (Figure~\ref{fig:system}, middle). 
+Each branch embeds the nodes of one tree from their tag and symbol, applies four GATv2 
+layers~\cite{brody2022gatv2} (hidden size 256, four heads, edge-type features, residual 
+connections), and pools the nodes with attention and mean pooling. The two branch vectors 
+are concatenated and mapped by an MLP to a single unit-length 256-dimensional vector per 
+formula; the model has 12.8 million parameters. 
+
+The encoder is first pretrained without relevance judgments, using a symmetric InfoNCE 
+loss~\cite{oord2018cpc} on pairs of augmented views of the same formula~\cite{you2020graphcl}. 
+The augmentations rename variables consistently across both trees (with probability 0.4, 
+e.g.\ $x^2-y \mapsto a^2-b$), replace numbers, crop a random subtree, and drop one of 
+the two trees. The pretrained encoder is then fine-tuned on the ARQMath-1 judgments, 
+with each topic's query formula as the anchor, its relevant formulas as positives, and 
+its judged non-relevant formulas as hard negatives. Checkpoints for both stages were 
+selected on ARQMath-2. We report both models: the \emph{pretrained} GNN, like BM25, 
+uses no relevance judgments, while the \emph{fine-tuned} GNN is the stronger baseline. 
+Retrieval is exact cosine similarity against all 8.4 million formula embeddings, stored 
+in half precision (4.3\,GB).
+
+\subsection{Fusion and Complementarity}
+To test whether improvements to sparse retrieval survive combination with the neural model, 
+we fuse every sparse run with each GNN by reciprocal rank fusion (RRF)~\cite{cormack2009rrf}, 
+scoring each fomrula by $\sum_r 1/(60 + \mathrm{rank}_r(d))$, which needs neither score 
+normalization nor weights. The \emph{hybrid} is the dev-selected sparse run fused with 
+the fine-tuned GNN; the BM25 baseline fused with the same GNN serves as its reference. 
+
+To explain the fusion results, we measure how complementary a sparse run and a neural 
+run are: the Spearman correlation of their per-topic nDCG$'$; \emph{overlap@100}, the 
+Jaccard similarity of the sets of relevant formulas in their two top-100 lists; and 
+\emph{only@100}, the number of relevant formulas per topic in the sparse top 100 but 
+not in the neural top 100. 
+
+\subsection{Surrounding Text}
+The context of a formula is its thread title plus up to 25 tokens on each side of its 
+representative instance in the post; a topic's context is built in the same way from its 
+title and question. We compare two text representations. \emph{Lexical} text is ranked 
+with BM25 after lowercasing, removing Lucene's English stop words and Porter stemming~\cite{porter1980}. 
+Other formulas in the window are either dropped or written out as words (\verb|\int| becomes 
+\textit{integral}), and we compared windows of $\pm$25 and $\pm$50 tokens on dev. 
+\emph{Dense} text encodes both contexts with the all-MiniLM-L6-v2 sentence 
+transformer~\cite{reimers2019sbert,wang2020minilm,allminilm}, the text model used by 
+SSEmb~\cite{li2026ssemb}, and scores a formula by the cosine similarity of the two vectors. 
+
+We combine text with a formula run in three ways: equal-weight RRF; a linear combination 
+of min-max noramlized scores whose text weight is tuned on dev nDCG$'$, reported with 
+5-fold cross-validation over topics; and the same linear combination restricted to the 
+formula run's candidates, so that text can reorder them but cannot add any. The restricted 
+form separates the value of the text signal from pool bias: text retrieves formulas 
+that the pooled formula-retrieval systems rarely returned, and that were therefore 
+rarely judged. Dense text is computed only for these candidates, and its weights were 
+fixed on dev (0.45 with the best sparse run as the base, 0.60 with the hybrid) before 
+the test run.
+
+\subsection{Evaluation}
+We use the official Task~2 measures~\cite{mansouri2022arqmath3}: nDCG$'$ with graded 
+relevance, and MAP$'$ and P$'$@10 with grades 2--3 as relevant, computed over the top 
+1{,}000 results after unjudged formulas are removed (the ``prime'' measures~\cite{sakai2007bpref}). 
+Our evaluator uses pytrec\_eval~\cite{vangysel2018pytreceval} and agrees with the official 
+ARQMath scripts run with trec\_eval~\cite{treceval}; to compare with published systems, 
+we re-score the submitted ARQMath-3 runs with the same evaluator. 
+
+Our runs were not part of the judgment pools, so their rankings contain more unjudged 
+formulas than the pooled runs do~\cite{buckley2007bias}. We therefore report J@10, the 
+judged share of the top ten, and check the key findings with standard measures that count 
+unjudged formulas as non-relvant, a pessimistic bound for unpooled runs, and with bpref~\cite{buckley2004bpref}. 
+Differences between systems are tested per topic with a two-sided paired randomization test 
+with 10{,}000 permutations~\cite{smucker2007significance} ($p < 0.05$), together with 95\% 
+bootstrap confidence intervals and the number of topics won and lost. 
+
+\paragraph{Reproducibility.} The code, configuration files, and a script that reruns 
+every experiment, from the data download to the test runs, are publically available~\cite{formulasearch}. 
+The sparse indexes and runs are deterministic. Indexes were built on a 16-core server with 
+31\,GB of RAM, adn the GNN was trained on one NVIDIA RTX A5000 GPU.
 
 \section{Evaluation and Results}
 \label{sec:eval}

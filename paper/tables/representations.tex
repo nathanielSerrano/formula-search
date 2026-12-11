@@ -5,7 +5,7 @@
 \begin{table*}[t]
 \caption{Sparse formula representations (RQ1). Dev = ARQMath-2 (58 topics), test = ARQMath-3 (76 topics); each
 configuration was fixed on dev and run once on test. \up/\dn: significantly better/worse than the baseline
-(BM25 over SLT symbols) on that measure (paired randomisation test, $p<0.05$). W/L: test topics where the run's
+(BM25 over SLT symbols) on that measure (paired randomization test, $p<0.05$). W/L: test topics where the run's
 nDCG$'$ is above/below the baseline's. Terms: average index terms per formula.}
 \label{tab:representations}
 \small
@@ -23,9 +23,9 @@ BM25 & LaTeX words                 &  11.1 & 0.2\,GB & 0.296\dn & 0.144\dn & 0.3
      & OPT paths                   &  44.4 & 1.3\,GB & 0.586\up & 0.386\up & 0.503    & 0.689\up & 0.489\up & \textbf{0.655}\up & 55/21 \\
      & Tree pairs (SLT + OPT)      &  67.8 & 1.3\,GB & 0.610\up & 0.392\up & \textbf{0.516}\up & 0.706\up & 0.492\up & 0.628\up & 62/14 \\
 \cmidrule{2-11}
-     & SLT pairs + generalised     &  64.9 & 1.1\,GB & 0.599\up & 0.368\up & 0.503\up & 0.684\up & 0.478\up & 0.630\up & 54/22 \\
-     & OPT pairs + generalised     &  70.6 & 1.1\,GB & 0.595\up & 0.377\up & 0.485    & 0.704\up & 0.506\up & 0.632    & 53/23 \\
-     & Tree pairs + generalised    & 135.1 & 2.2\,GB & \textbf{0.648}\up & \textbf{0.405}\up & 0.510\up & \textbf{0.729}\up & \textbf{0.523}\up & 0.630\up & 61/15 \\
+     & SLT pairs + generalized     &  64.9 & 1.1\,GB & 0.599\up & 0.368\up & 0.503\up & 0.684\up & 0.478\up & 0.630\up & 54/22 \\
+     & OPT pairs + generalized     &  70.6 & 1.1\,GB & 0.595\up & 0.377\up & 0.485    & 0.704\up & 0.506\up & 0.632    & 53/23 \\
+     & Tree pairs + generalized    & 135.1 & 2.2\,GB & \textbf{0.648}\up & \textbf{0.405}\up & 0.510\up & \textbf{0.729}\up & \textbf{0.523}\up & 0.630\up & 61/15 \\
 \midrule
 TF-IDF & LaTeX words               &  11.1 & 0.3\,GB & 0.259\dn & 0.121\dn & 0.335\dn & 0.328\dn & 0.174\dn & 0.430\dn & 4/72 \\
        & SLT symbols               &  31.2 & 1.0\,GB & 0.500    & 0.299    & 0.471    & 0.568\dn & 0.373\dn & 0.584    & 18/58 \\

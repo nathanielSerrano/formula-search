@@ -33,7 +33,7 @@
   both:  & tree pairs (SLT + OPT)
   \end{tabular}};
 \node[sparse, text width=34mm, minimum height=6mm] (gen) at (49,-13) {%
-  \textbf{+ Generalised copies}\\ variables $\to$ VAR, numbers $\to$ NUM};
+  \textbf{+ Generalized copies}\\ variables $\to$ VAR, numbers $\to$ NUM};
 \node[sparse, text width=25mm] (index) at (88,-6) {%
   \textbf{Inverted index}\\ one bag of terms\\ per formula};
 \node[sparse, text width=21mm] (bm25) at (120,-6) {%
@@ -92,12 +92,12 @@
   \node[lane, fill=green!4,  fit=(st)(cos)] (L3) {};
 \end{scope}
 \node[lab, blue!60!black]   at (L1.north west) {Sparse retrieval (RQ1)};
-\node[lab, orange!70!black] at (L2.north west) {Neural baseline: MathGRAFT (RQ2)};
+\node[lab, orange!70!black] at (L2.north west) {Neural baseline: GNN (RQ2)};
 \node[lab, green!40!black]  at (L3.north west) {Dense text};
 \node[lab, violet!70!black, anchor=south] at ([yshift=1.5mm]rrf.north) {Fusion (RQ3)};
 \end{tikzpicture}
 \caption{System overview. Each formula, and each topic's query formula, becomes a bag of index terms taken from its
-LaTeX, its symbol layout tree (SLT) or its operator tree (OPT), optionally with generalised copies, and is ranked
+LaTeX, its symbol layout tree (SLT) or its operator tree (OPT), optionally with generalized copies, and is ranked
 with BM25 or TF-IDF ($^\dagger$\,the baseline representation). The neural baseline embeds both trees with a
 dual-branch graph attention network. Sparse and neural runs are fused with reciprocal rank fusion (RRF). Dense text
 from the formula's post can only reorder the candidates of a base run (the best sparse run or the RRF hybrid). Every
