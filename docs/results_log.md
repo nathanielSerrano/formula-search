@@ -79,19 +79,38 @@ BM25 k1 = 1.2, b = 0.75 throughout (not tuned).
 
 ### Index statistics (8,416,812 retrievable visual ids each)
 
-| Index | Vocabulary | Avg. terms / formula | Counting time |
-|---|---|---|---|
-| bm25 (slt_symbols) | 1,055,432 | 31.18 | 177 s |
-| bm25_latex_words | 188,551 | 11.12 | 90 s |
-| bm25_latex_tokens | 774,303 | 40.53 | 163 s |
-| bm25_slt_pairs | 1,228,884 | — | 225 s |
-| bm25_opt_pairs | 768,315 | — | 228 s |
-| bm25_opt_paths | 4,027,596 | — | 288 s |
-| bm25_tree_pairs | 1,934,841 | 67.75 | 404 s |
-| bm25_opt_pairs_unified | 1,075,573 | 70.57 | — |
+Source: `params.json` and `du -sh` of each index directory on Ant (2026-12-11). Terms / formula = average bag
+length (BM25 avg_len); TF-IDF indexes store no avg_len, but use the same bags as their BM25 counterparts.
+Counting time = term extraction + counting with 12 workers (only recorded for some builds).
 
-(— = not yet recorded; `params.json` in each `data/processed/sparse/<name>/` holds n_terms and avg_len.)
+| Index | Vocabulary | Avg. terms / formula | Size on disk | Counting time |
+|---|---|---|---|---|
+| bm25 (baseline, slt_symbols) | 1,055,432 | 31.18 | 633 MB | 177 s |
+| bm25_latex_words | 188,551 | 11.12 | 222 MB | 90 s |
+| bm25_latex_tokens | 774,303 | 40.53 | 763 MB | 163 s |
+| bm25_slt_pairs | 1,228,884 | 32.67 | 680 MB | 225 s |
+| bm25_opt_pairs | 768,315 | 35.49 | 652 MB | 228 s |
+| bm25_opt_paths | 4,027,596 | 44.36 | 1.3 GB | 288 s |
+| bm25_tree_pairs | 1,934,841 | 67.75 | 1.3 GB | 404 s |
+| bm25_slt_pairs_unified | 1,696,565 | 64.93 | 1.1 GB | — |
+| bm25_opt_pairs_unified | 1,075,573 | 70.57 | 1.1 GB | — |
+| bm25_tree_pairs_unified | 2,709,780 | 135.08 | 2.2 GB | — |
+| tfidf_latex_words | 188,551 | (11.12) | 329 MB | — |
+| tfidf_slt_symbols | 1,055,432 | (31.18) | 971 MB | — |
+| tfidf_tree_pairs | 1,934,841 | (67.75) | 1.9 GB | — |
+| text_w25_none | 147,642 | 25.06 words | 500 MB | — |
+| text_w25_words | 149,166 | 33.87 words | 593 MB | — |
+| text_w50_none | 182,940 | 39.26 words | 701 MB | — |
+| text_w50_words | 184,431 | 51.93 words | 829 MB | — |
+
+For comparison, the GNN's corpus embeddings: 8,416,812 × 256 float16 = 4.3 GB per checkpoint (plus the
+12.8M-parameter model and a GPU for encoding). TF-IDF indexes are larger than BM25 ones for the same bags
+(1.9 GB vs 1.3 GB for tree_pairs), presumably from storing extra per-document data; not investigated.
 Server: 16 cores, 31 GB RAM, 12 worker processes. tree_pairs peaked at ~18 GB RAM (old, unblocked weighting code).
+
+Readings: generalised copies roughly double the bag (tree_pairs 67.8 → 135.1 terms, 1.3 → 2.2 GB) and add 40%
+vocabulary; opt_paths has the largest vocabulary (4.0M) but no better results than opt_pairs; the best index
+(2.2 GB) is about half the size of the GNN's embedding cache.
 
 ### Observations (draft)
 
