@@ -12,11 +12,19 @@ same topics it is scored on, the tuned score is optimistic; --cv reports an hone
 estimate by k-fold cross-validation over topics (tune on k−1 folds, score the held-out
 fold). Tune on dev, then apply the chosen weight unchanged to the test runs.
 
+Restricted fusion (--restrict, linear): only the first run's formulas are kept, so the
+other runs can reorder its ranking but add nothing to it. Use it when a second run
+retrieves mostly unjudged formulas (e.g. the text runs), whose additions prime measures
+would silently drop, so that only its effect on the ordering is measured. Works with
+--tune and --cv.
+
 Usage
 -----
     python -m src.eval.fuse runs/bm25_dev.tsv runs/gnn_dev.tsv --split dev --tune --cv 5
     python -m src.eval.fuse runs/bm25_test.tsv runs/gnn_test.tsv --weights 0.4 0.6 --out runs/fused_test.tsv
     python -m src.eval.fuse runs/bm25_dev.tsv runs/gnn_dev.tsv --method rrf --out runs/rrf_dev.tsv
+    python -m src.eval.fuse runs/bm25_tree_pairs_unified_dev.tsv runs/text_w25_words_dev.tsv --split dev \
+        --tune --cv 5 --restrict  
 """
 
 from __future__ import annotations
