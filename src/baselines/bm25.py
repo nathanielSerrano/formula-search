@@ -4,7 +4,7 @@ Sparse formula retrieval: BM25 or TF-IDF over bags of index terms (src.baselines
 The original baseline is BM25 over SLT symbols and bigrams (scheme slt_symbols); its index
 stays in data/processed/bm25 and its runs are named bm25_<split>. Every other index goes to
 data/processed/sparse/<name>, with name = <model>_<scheme>[_<extra levels>], and its runs to
-runs/<name>_<split>.tsv.
+runs/<name>_<split>.tsv. Text-context indexes (src.baselines.text) reuse this index class.
 
   bm25   Okapi BM25 (k1, b) over term counts
   tfidf  (1 + ln tf) * ln(N / df) document weights, L2-normalised (cosine ranking);
@@ -17,7 +17,7 @@ Usage (on the server, after `python -m src.data.visual_index`):
     python -m src.baselines.bm25 build                                        # original baseline
     python -m src.baselines.bm25 build --scheme slt_pairs
     python -m src.baselines.bm25 build --model tfidf --scheme latex_tokens
-    python -m src.baselines.bm25 build --scheme tree_pairs --levels unified   # Week 2
+    python -m src.baselines.bm25 build --scheme tree_pairs --levels unified
     python -m src.baselines.bm25 search --split dev                           # original baseline
     python -m src.baselines.bm25 search --split dev --name bm25_slt_pairs
     python -m src.eval.evaluate runs/bm25_slt_pairs_dev.tsv --split dev
@@ -33,7 +33,7 @@ from collections import Counter
 from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import scipy.sparse as sp
@@ -84,28 +84,37 @@ class BM25Index:
     @classmethod
     def from_counts(cls, counts: sp.csr_matrix, vocab: Dict[str, int], doc_ids: List[str],
                     k1: float = 1.2, b: float = 0.75, model: str = "bm25", scheme: str = "slt_symbols",
-                    levels: Sequence[str] = ("exact",)) -> "BM25Index":
+                    levels: Sequence[str] = ("exact",), block: int = 1_000_000) -> "BM25Index":
+        """Weights from term counts, computed `block` documents at a time to bound memory."""
         n_docs = counts.shape[0]
         df = np.bincount(counts.indices, minlength=counts.shape[1])
-        tf = counts.data.astype(np.float64)
         per_row = np.diff(counts.indptr)
         params = {"model": model, "scheme": scheme, "levels": list(levels), "n_docs": n_docs, "n_terms": len(vocab)}
         if model == "bm25":
             doc_len = np.asarray(counts.sum(axis=1)).ravel().astype(np.float64)
             avg_len = doc_len.mean() if n_docs else 0.0
             idf = np.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
-            norm = tf + k1 * (1.0 - b + b * np.repeat(doc_len, per_row) / avg_len)
-            data = idf[counts.indices] * tf * (k1 + 1.0) / norm
             params.update(k1=k1, b=b, avg_len=float(avg_len))
         elif model == "tfidf":
             idf = np.log(n_docs / np.maximum(df, 1))
-            data = (1.0 + np.log(tf)) * idf[counts.indices]
-            rows = np.repeat(np.arange(n_docs, dtype=np.int64), per_row)
-            row_norm = np.sqrt(np.bincount(rows, weights=data * data, minlength=n_docs))
-            data = data / np.maximum(row_norm, 1e-12)[rows]
         else:
             raise ValueError(f"unknown model {model!r}; expected one of {MODELS}")
-        weights = sp.csr_matrix((data.astype(np.float32), counts.indices, counts.indptr), shape=counts.shape).tocsc()
+
+        data = np.empty(counts.nnz, dtype=np.float32)
+        for r0 in range(0, n_docs, block):
+            r1 = min(r0 + block, n_docs)
+            lo, hi = counts.indptr[r0], counts.indptr[r1]
+            tf = counts.data[lo:hi].astype(np.float64)
+            w = idf[counts.indices[lo:hi]]
+            rows = np.repeat(np.arange(r1 - r0), per_row[r0:r1])
+            if model == "bm25":
+                w = w * tf * (k1 + 1.0) / (tf + k1 * (1.0 - b + b * doc_len[r0:r1][rows] / avg_len))
+            else:
+                w = w * (1.0 + np.log(tf))
+                row_norm = np.sqrt(np.bincount(rows, weights=w * w, minlength=r1 - r0))
+                w = w / np.maximum(row_norm, 1e-12)[rows]
+            data[lo:hi] = w
+        weights = sp.csr_matrix((data, counts.indices, counts.indptr), shape=counts.shape).tocsc()
         return cls(weights, vocab, doc_ids, params, idf.astype(np.float32))
 
     @property
@@ -152,14 +161,28 @@ class BM25Index:
                    np.load(idf_path) if idf_path.exists() else None)
 
 
+def count_matrix(term_batches: Iterable[List[List[str]]]) -> Tuple[sp.csr_matrix, Dict[str, int]]:
+    """Documents x terms count matrix and vocabulary, from batches of per-document term lists."""
+    vocab: Dict[str, int] = {}
+    indptr, indices, data = array("q", [0]), array("i"), array("f")
+    t0 = time.time()
+    for docs in term_batches:
+        for terms in docs:
+            for term, count in Counter(terms).items():
+                indices.append(vocab.setdefault(term, len(vocab)))
+                data.append(count)
+            indptr.append(len(indices))
+        print(f"  {len(indptr) - 1:,} documents, {len(vocab):,} terms ({time.time() - t0:.0f}s)", flush=True)
+    counts = sp.csr_matrix((np.frombuffer(data, dtype=np.float32), np.frombuffer(indices, dtype=np.int32),
+                            np.frombuffer(indptr, dtype=np.int64)), shape=(len(indptr) - 1, len(vocab)))
+    return counts, vocab
+
+
 def build(k1: float, b: float, workers: int, model: str = "bm25", scheme: str = "slt_symbols",
           levels: Sequence[str] = ("exact",), batch_size: int = 20_000,
           visual_index_dir: Path = VISUAL_INDEX_DIR) -> BM25Index:
     """Turn every visual id into its bag of terms and build the weight matrix."""
-    vocab: Dict[str, int] = {}
     doc_ids: List[str] = []
-    indptr, indices, data = array("q", [0]), array("i"), array("f")
-    t0 = time.time()
 
     def batches():
         for batch in iter_batches(["visual_id", "slt", "opt", "latex"], batch_size=batch_size,
@@ -170,16 +193,7 @@ def build(k1: float, b: float, workers: int, model: str = "bm25", scheme: str = 
 
     work = partial(_terms_batch, scheme=scheme, levels=tuple(levels))
     with Pool(workers) as pool:
-        for docs in pool.imap(work, batches()):
-            for terms in docs:
-                for term, count in Counter(terms).items():
-                    indices.append(vocab.setdefault(term, len(vocab)))
-                    data.append(count)
-                indptr.append(len(indices))
-            print(f"  {len(indptr) - 1:,} formulas, {len(vocab):,} terms ({time.time() - t0:.0f}s)", flush=True)
-
-    counts = sp.csr_matrix((np.frombuffer(data, dtype=np.float32), np.frombuffer(indices, dtype=np.int32),
-                            np.frombuffer(indptr, dtype=np.int64)), shape=(len(indptr) - 1, len(vocab)))
+        counts, vocab = count_matrix(pool.imap(work, batches()))
     return BM25Index.from_counts(counts, vocab, doc_ids, k1=k1, b=b, model=model, scheme=scheme, levels=levels)
 
 
