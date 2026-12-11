@@ -679,6 +679,93 @@ checkpoint's vocab_path points at ~/formula-retrieval/..., symlinked on Ant).
 
 ---
 
+## Dense text (sentence transformer) as reordering, dev, 2026-12-11
+
+Sources: `logs/sparse/dense_text_dev.log`, `logs/sparse/dense_text_dev_fused.log`. `src.baselines.dense_text`:
+all-MiniLM-L6-v2 (the SSEmb text model) over thread title + ±25 tokens (formulas written as words; lowercased
+tokens from context.parquet, no punctuation), cosine with the topic's text, scored only for the candidates of the
+two base runs (union: 130,391 visual ids over 100 dev topics; 22 without text). Encoding took 31 s on the A5000,
+context lookup 31 s. Fused with fuse.py --restrict (min-max linear, text can only reorder), weight tuned on nDCG′,
+5-fold CV.
+
+| Base + dense text (restricted) | Weight 0 | 0.25 / 0.45 / 0.60 / 0.80 / 1.00 | Best (in-sample) | 5-fold CV nDCG′ / MAP′ / P′@10 | Fold weights |
+|---|---|---|---|---|---|
+| tree_pairs_unified (0.6478 / 0.4045 / 0.5103) | 0.6478 | 0.6514 / 0.6584 / 0.6575 / 0.6473 / 0.6296 | 0.6584 (w 0.45; MAP′ 0.4140, P′@10 0.5172) | 0.6523 / 0.4085 / 0.5172 | 0.6, 0.45, 0.45, 0.45, 0.35 |
+| tree_pairs_unified + GNN (0.6530 / 0.4218 / 0.5379) | 0.6530 | 0.6540 / 0.6584 / 0.6623 / 0.6476 / 0.6280 | 0.6623 (w 0.60; MAP′ 0.4302, P′@10 0.5448) | 0.6571 / 0.4251 / 0.5414 | 0.65, 0.6, 0.6, 0.6, 0.5 |
+
+Compared with BM25 text restricted the same way (text_w25_words, section above):
+
+| | CV Δ nDCG′ vs base | Fold weights | Text alone reordering the candidates (w = 1) |
+|---|---|---|---|
+| BM25 text, tree_pairs_unified base | −0.003 | 0.3–0.8 (unstable) | 0.600 |
+| BM25 text, hybrid base | −0.003 | 0.15–0.85 (unstable) | 0.605 |
+| Dense text, tree_pairs_unified base | +0.005 | 0.35–0.6 (stable) | 0.630 |
+| Dense text, hybrid base | +0.004 | 0.5–0.65 (stable) | 0.628 |
+
+Readings (dev):
+1. Dense text gives a small but cross-validated gain with stable fold weights, where BM25 text gave a CV loss with
+   unstable weights. Gains are small (+0.004 to +0.005 nDCG′, +0.003 to +0.004 MAP′, +0.004 to +0.007 P′@10); no
+   per-topic significance test (fuse.py --cv does not write a run).
+2. Dense text carries more signal than BM25 text on its own: reordering the formula candidates by text alone gives
+   0.63 vs 0.60.
+3. Decision (made before any test run): carry the dev-tuned weights to test once: 0.45 (tree_pairs_unified base),
+   0.60 (hybrid base).
+
+### Dense text on test (weights fixed on dev: 0.45 tree_pairs_unified base, 0.60 hybrid base)
+
+Sources: `logs/sparse/dense_text_test.log`, `logs/sparse/dense_text_test_compare.log`. 134,281 candidates over 100
+topics (17 without text). Runs: runs/fusion/tree_unified_dense_text_test.tsv, runs/fusion/hybrid_dense_text_test.tsv.
+
+| Run (ARQMath-3) | nDCG′ | MAP′ | P′@10 | judged@10 | Δ nDCG′ [95% CI] (p, W/L/T) | Δ MAP′ (p) | Δ P′@10 (p) | Δ judged@10 (p) |
+|---|---|---|---|---|---|---|---|---|
+| tree_pairs_unified (base) | 0.7293 | 0.5227 | 0.6303 | 0.7566 | — | — | — | — |
+| + dense text (reorder) | 0.7429 | 0.5431 | 0.6447 | 0.6895 | +0.0135 [+0.0040, +0.0265] (0.005 *, 47/28/1) | +0.0204 (0.010 *) | +0.0145 (0.355) | −0.0671 (0.000 *) |
+| hybrid tree_pairs_unified + GNN (base) | 0.7483 | 0.5529 | 0.6526 | 0.8000 | — | — | — | — |
+| + dense text (reorder) | 0.7554 | 0.5586 | 0.6632 | 0.7184 | +0.0071 [−0.0052, +0.0210] (0.314, 39/36/1) | +0.0057 (0.647) | +0.0105 (0.600) | −0.0816 (0.000 *) |
+
+Readings (test):
+1. Dense text significantly improves the best BM25 run (+0.014 nDCG′, +0.020 MAP′; p ≤ 0.010, survives a
+   Bonferroni correction for the two tests), larger than its dev CV gain (+0.005). Sparse BM25 text never helped.
+2. Once the GNN is fused in, dense text adds nothing significant (+0.007 nDCG′, p = 0.31). hybrid + dense text
+   (0.755 / 0.559 / 0.663) is the highest-scoring system overall, but not significantly above the hybrid.
+3. Pool-bias caveat: although no new formulas enter (reorder only), judged@10 falls significantly (−0.07 / −0.08):
+   text promotes formulas from deeper in the base ranking that the pooled systems rarely ranked high. Prime
+   measures score the reordering on fewer judged formulas; check with standard measures (extra_metrics).
+4. Text conclusion for the paper: the representation of text matters as it does for formulas. A lexical
+   (BM25) context adds no robust value; a dense sentence-transformer context, used only to reorder formula
+   candidates, gives a small significant gain to sparse formula retrieval but not beyond sparse + neural fusion.
+
+### Dense text on test: extra measures (prime / standard; source logs/sparse/dense_text_test_extra.log)
+
+| Measure | tree_pairs_unified | + dense text | hybrid | + dense text |
+|---|---|---|---|---|
+| bpref | 0.5057 | 0.5292 | 0.5339 | 0.5515 |
+| nDCG@5 | 0.7198 / 0.6289 | 0.7459 / 0.6293 | 0.7455 / 0.6920 | 0.7360 / 0.6261 |
+| nDCG@10 | 0.7000 / 0.5883 | 0.7219 / 0.5741 | 0.7159 / 0.6344 | 0.7301 / 0.5864 |
+| nDCG@100 | 0.7334 / 0.4984 | 0.7470 / 0.5024 | 0.7522 / 0.5263 | 0.7593 / 0.4972 |
+| nDCG@1000 | 0.7293 / 0.6216 | 0.7429 / 0.6267 | 0.7483 / 0.6480 | 0.7554 / 0.6293 |
+| MAP@100 | 0.5227 / 0.2885 | 0.5431 / 0.2897 | 0.5529 / 0.3176 | 0.5586 / 0.2795 |
+| MAP@1000 | 0.5227 / 0.3165 | 0.5431 / 0.3182 | 0.5529 / 0.3467 | 0.5586 / 0.3083 |
+| P@5 | 0.6947 / 0.6000 | 0.7184 / 0.5816 | 0.7368 / 0.6737 | 0.7000 / 0.5737 |
+| P@10 | 0.6303 / 0.5118 | 0.6447 / 0.4855 | 0.6526 / 0.5605 | 0.6632 / 0.5079 |
+| P@100 | 0.2871 / 0.1739 | 0.2871 / 0.1750 | 0.2926 / 0.1826 | 0.2926 / 0.1724 |
+
+Readings:
+1. BM25 + dense text: the full-ranking gain keeps its direction under standard measures but shrinks to almost
+   nothing (nDCG@1000 +0.005, MAP@1000 +0.002, nDCG@100 +0.004 vs prime +0.014 / +0.020 / +0.014). At the top,
+   standard measures drop (P@10 −0.026, nDCG@10 −0.014): text promotes formulas the pools never judged. So the
+   measured gain depends mostly on prime evaluation; the true effect lies between ~0 and +0.014 nDCG.
+2. Hybrid + dense text: no prime gain (n.s.) and clear standard losses (nDCG@1000 −0.019, MAP@1000 −0.038,
+   P@10 −0.053). No evidence that text helps once the GNN is fused.
+3. nDCG′@10 for the SSEmb comparison: BM25 + dense text 0.722, hybrid + dense text 0.730 (formula + text) vs SSEmb
+   0.734 (formula + text). Our fine-tuned GNN alone (formula only) remains our best at @10: 0.740.
+4. Paper statement: dense text, used only to reorder, gives a small gain to sparse formula retrieval that is
+   significant under the official prime measures but largely disappears when unjudged formulas count as
+   non-relevant; it adds nothing to sparse + neural fusion. Lexical BM25 text adds nothing robust at all. Text
+   effects on Task 2 cannot be measured reliably with pools built from formula-only systems.
+
+---
+
 ## Published comparison points (read from the papers, 2026-12-11)
 
 Not significance-testable (no run files); quote "as reported".

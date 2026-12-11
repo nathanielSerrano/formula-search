@@ -26,19 +26,22 @@
 #   finetune     fine-tuning on ARQMath-1 (configs/finetune.yaml); best.pt by quick dev MAP′
 #   dev          dev runs: GNN, RRF, reranker features, reranker selected on ARQMath-2 (+ 5-fold CV)
 #   sparse_dev   sparse study on dev: vs the GNNs, fusion with both GNNs, complementarity,
-#                text fusion (equal RRF, tuned weight with CV, reordering only), failure analysis
+#                BM25 text fusion (equal RRF, tuned weight with CV, reordering only), dense text
+#                (sentence transformer) reordering with CV, failure analysis
 #   final        final models on ARQMath-1 + 2: fine-tuning stopped at the dev-selected step,
 #                reranker trained with the dev-selected C / depth / α
 #   test         ARQMath-3, once: BM25, GNN, RRF, rerank, comparison, official cross-check  (--test)
 #   published    score the 20 published ARQMath-3 runs (validation of the evaluation)    (--test)
 #   sparse_test  sparse study on ARQMath-3: every variant alone and fused with both GNNs (the
 #                pretrained one is run on test here), the dev-selected hybrid, head-to-head with
-#                published runs, extra measures, failure analysis (--test)
+#                published runs, dense text with the dev-tuned weights, extra measures, failure
+#                analysis (--test)
 #
 # Settings carried from dev to the final models are read from the dev outputs, not hard-coded:
 # the fine-tuning step from checkpoints/finetune_pa05/best_ft_pa05.pt and the reranker setting from
 # data/processed/rerank/model_base.json. (Our run: step 250; C = 0.1, depth 300, α = 1.0.) The sparse
-# configuration carried to test, BEST_SPARSE below, was chosen on dev (README, Results).
+# configuration carried to test, BEST_SPARSE below, and the dense-text weights, DENSE_WEIGHTS_*, were
+# chosen on dev (docs/results_log.md).
 #
 # GPU training is not bit-for-bit deterministic even with fixed seeds, so a rerun lands close to,
 # not exactly on, the reported numbers; the sparse indexes and runs are deterministic. Expect several
@@ -75,6 +78,9 @@ SPARSE_INDEXES=(
 )
 TEXT_CONFIGS=("25 none" "25 words" "50 none" "50 words")  # "window math", src.baselines.text
 BEST_SPARSE="bm25_tree_pairs_unified"                     # chosen on dev; the only one carried to test
+# Linear weights (base, dense text) for reorder-only fusion, tuned on dev by sparse_dev (--tune, all dev topics)
+DENSE_WEIGHTS_BEST="0.55 0.45"                            # BEST_SPARSE + dense text
+DENSE_WEIGHTS_HYBRID="0.40 0.60"                          # BEST_SPARSE + fine-tuned GNN (RRF) + dense text
 PUBLISHED=(runs/published/DPRL-Task2-CFTED-auto-math-P.tsv                 # TangentCFT2ED
            runs/published/approach0-task2-fusion_alpha05-manual-both-P.tsv)  # best ARQMath-3 run
 
@@ -260,6 +266,12 @@ stage_sparse_dev() {
     run "$PY" -m src.eval.fuse "$base" runs/text_w25_words_dev.tsv --split dev --tune --cv 5 --restrict
   done
 
+  # Dense text (sentence transformer), scored only for the candidates of the two bases; reorder only
+  run "$PY" -m src.baselines.dense_text --split dev --runs "$best" "$hybrid"
+  for base in "$best" "$hybrid"; do
+    run "$PY" -m src.eval.fuse "$base" runs/dense_text_w25_dev.tsv --split dev --tune --cv 5 --restrict
+  done
+
   # Where the best sparse run beats or loses to the GNN
   run "$PY" -m src.eval.failure_analysis --split dev "$best" runs/gnn_best_ft_pa05_dev.tsv
 }
@@ -309,6 +321,7 @@ stage_published() {
 stage_sparse_test() {
   local spec model scheme levels runs
   local best="runs/${BEST_SPARSE}_test.tsv" hybrid="runs/fusion/rrf_${BEST_SPARSE}_ft_final_test.tsv"
+  local best_text="runs/fusion/tree_unified_dense_text_test.tsv" hybrid_text="runs/fusion/hybrid_dense_text_test.tsv"
   for spec in "${SPARSE_INDEXES[@]}"; do
     read -r model scheme levels <<< "$spec"
     run "$PY" -m src.baselines.bm25 search --split test --name "$(sparse_name "$model" "$scheme" "$levels")"
@@ -334,8 +347,20 @@ stage_sparse_test() {
   run "$PY" -m src.eval.compare "$best" runs/gnn_ft_final_test.tsv runs/rrf_final_test.tsv "$hybrid" "${PUBLISHED[@]}" \
       --split test
   run "$PY" -m src.eval.compare "$hybrid" runs/rrf_final_test.tsv "${PUBLISHED[@]}" --split test
+
+  # Dense text with the weights tuned on dev, reorder only, against each base
+  run "$PY" -m src.baselines.dense_text --split test --runs "$best" "$hybrid"
+  # shellcheck disable=SC2086  # the weights are two words on purpose
+  run "$PY" -m src.eval.fuse "$best" runs/dense_text_w25_test.tsv --weights $DENSE_WEIGHTS_BEST --restrict --split test \
+      --run-id tree_unified_dense_text --out "$best_text"
+  # shellcheck disable=SC2086
+  run "$PY" -m src.eval.fuse "$hybrid" runs/dense_text_w25_test.tsv --weights $DENSE_WEIGHTS_HYBRID --restrict \
+      --split test --run-id hybrid_dense_text --out "$hybrid_text"
+  run "$PY" -m src.eval.compare "$best" "$best_text" --split test
+  run "$PY" -m src.eval.compare "$hybrid" "$hybrid_text" --split test
+
   run "$PY" -m src.eval.extra_metrics runs/bm25_test.tsv "$best" runs/gnn_best_rename04_test.tsv runs/gnn_ft_final_test.tsv \
-      "$hybrid" --split test
+      "$hybrid" "$best_text" "$hybrid_text" --split test
 
   # Where the best sparse run beats or loses to the GNN, and to the baseline
   run "$PY" -m src.eval.failure_analysis --split test "$best" runs/gnn_ft_final_test.tsv
