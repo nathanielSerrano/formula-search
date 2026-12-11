@@ -1,0 +1,106 @@
+% System overview figure. In paper.tex: \input{figures/system}
+% Preamble needs: \usepackage{tikz} and \usetikzlibrary{fit,arrows.meta,backgrounds}
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  x=1mm, y=1mm,
+  font=\sffamily\scriptsize,
+  >={Stealth[length=1.5mm]},
+  box/.style={draw, rounded corners=1.5pt, align=center, inner sep=2pt, minimum height=8mm},
+  data/.style={box, fill=gray!12},
+  sparse/.style={box, fill=blue!8, draw=blue!60!black},
+  neural/.style={box, fill=orange!12, draw=orange!70!black},
+  dense/.style={box, fill=green!10, draw=green!45!black},
+  fuse/.style={box, fill=violet!10, draw=violet!70!black},
+  note/.style={align=center, font=\sffamily\tiny, inner sep=1pt},
+  lane/.style={draw=gray!55, dashed, rounded corners=3pt, inner xsep=2mm, inner ysep=1.5mm},
+  lab/.style={font=\sffamily\scriptsize\bfseries, anchor=south west, inner sep=1pt},
+  arr/.style={->, semithick, gray!25!black},
+]
+% ------------------------------------------------------------------ inputs
+\node[data, text width=22mm] (formula) at (11,-15) {%
+  \textbf{Formula}\\ 8.4M visual IDs\\[1pt] LaTeX, SLT, OPT\\[1pt] {\tiny e.g.\ \texttt{x\textasciicircum{}2-y}}};
+\node[data, text width=22mm] (post) at (11,-56) {%
+  \textbf{Post context}\\ thread title +\\ $\pm$25 tokens};
+
+% ------------------------------------------------------------------ sparse row
+\node[sparse, text width=34mm] (terms) at (49,0) {%
+  \textbf{Term extraction}\\[1pt]
+  \begin{tabular}{@{}l@{\;}l@{}}
+  LaTeX: & words, tokens\\
+  SLT:   & symbols$^\dagger$, pairs\\
+  OPT:   & pairs, paths ($\le$3 edges)\\
+  both:  & tree pairs (SLT + OPT)
+  \end{tabular}};
+\node[sparse, text width=34mm, minimum height=6mm] (gen) at (49,-13) {%
+  \textbf{+ Generalised copies}\\ variables $\to$ VAR, numbers $\to$ NUM};
+\node[sparse, text width=25mm] (index) at (88,-6) {%
+  \textbf{Inverted index}\\ one bag of terms\\ per formula};
+\node[sparse, text width=21mm] (bm25) at (120,-6) {%
+  \textbf{BM25} or\\ \textbf{TF-IDF}};
+\node[note, text width=25mm, align=left, anchor=north] (ex) at (88,-13.5) {%
+  \textit{terms of} \texttt{x\textasciicircum{}2}\textit{:}\\
+  \texttt{S\,\,\,x\,-sup->\,2}\\
+  \texttt{O\,\,\,superscript\,-arg1->\,x}\\
+  \texttt{S\textasciitilde u\,VAR\,-sup->\,NUM}};
+
+% ------------------------------------------------------------------ neural row
+\node[neural, text width=34mm] (graphs) at (49,-34) {%
+  \textbf{Formula graphs}\\ SLT and OPT};
+\node[neural, text width=25mm] (gnn) at (88,-34) {%
+  \textbf{Dual-branch GATv2}\\ 4 layers, 256-d\\ embedding};
+\node[neural, text width=21mm] (knn) at (120,-34) {%
+  \textbf{Cosine}\\ \textbf{nearest neighbours}};
+\node[note, text width=34mm] (train) at (49,-42.5) {%
+  contrastive pretraining (variable renaming),\\ then fine-tuning on ARQMath-1};
+
+% ------------------------------------------------------------------ dense text row
+\node[dense, text width=34mm] (st) at (49,-56) {%
+  \textbf{Sentence transformer}\\ all-MiniLM-L6-v2};
+\node[dense, text width=25mm] (cos) at (88,-56) {%
+  \textbf{Cosine with topic text}\\ (candidates only)};
+
+% ------------------------------------------------------------------ fusion
+\node[fuse, text width=22mm] (rrf) at (152,-20) {%
+  \textbf{RRF} ($k{=}60$)\\ sparse + neural};
+\node[fuse, text width=22mm] (lin) at (152,-44) {%
+  \textbf{Linear reorder}\\ + dense text\\ (weight from dev)};
+\node[note] (out) at (152,-57) {\textbf{final ranking}};
+
+% ------------------------------------------------------------------ arrows
+\draw[arr] (formula.east) -- ++(4,0) coordinate (fork) |- (terms.west);
+\draw[arr] (fork) |- (gen.west);
+\draw[arr] (fork) |- (graphs.west);
+\draw[arr] (terms.east) -- ++(3.5,0) |- ([yshift=2mm]index.west);
+\draw[arr] (gen.east) -- ++(3.5,0) |- ([yshift=-2mm]index.west);
+\draw[arr] (index) -- (bm25);
+\draw[arr] (graphs) -- (gnn);
+\draw[arr] (gnn) -- (knn);
+\draw[arr, dashed] (train.east) -| (gnn.south);
+\draw[arr] (post) -- (st);
+\draw[arr] (st) -- (cos);
+\draw[arr] (bm25.east) -- ++(4,0) |- ([yshift=2mm]rrf.west);
+\draw[arr] (knn.east) -- ++(4,0) |- ([yshift=-2mm]rrf.west);
+\draw[arr] (rrf) -- (lin);
+\draw[arr] (cos.east) -| ([xshift=-5mm]lin.west) -- (lin.west);
+\draw[arr] (lin) -- (out);
+
+% ------------------------------------------------------------------ lanes
+\begin{scope}[on background layer]
+  \node[lane, fill=blue!2,   fit=(terms)(gen)(index)(bm25)(ex)] (L1) {};
+  \node[lane, fill=orange!4, fit=(graphs)(gnn)(knn)(train)] (L2) {};
+  \node[lane, fill=green!4,  fit=(st)(cos)] (L3) {};
+\end{scope}
+\node[lab, blue!60!black]   at (L1.north west) {Sparse retrieval (RQ1)};
+\node[lab, orange!70!black] at (L2.north west) {Neural baseline: MathGRAFT (RQ2)};
+\node[lab, green!40!black]  at (L3.north west) {Dense text};
+\node[lab, violet!70!black, anchor=south] at ([yshift=1.5mm]rrf.north) {Fusion (RQ3)};
+\end{tikzpicture}
+\caption{System overview. Each formula, and each topic's query formula, becomes a bag of index terms taken from its
+LaTeX, its symbol layout tree (SLT) or its operator tree (OPT), optionally with generalised copies, and is ranked
+with BM25 or TF-IDF ($^\dagger$\,the baseline representation). The neural baseline embeds both trees with a
+dual-branch graph attention network. Sparse and neural runs are fused with reciprocal rank fusion (RRF). Dense text
+from the formula's post can only reorder the candidates of a base run (the best sparse run or the RRF hybrid). Every
+run is evaluated on ARQMath-3 with nDCG$'$, MAP$'$ and P$'$@10.}
+\label{fig:system}
+\end{figure*}
