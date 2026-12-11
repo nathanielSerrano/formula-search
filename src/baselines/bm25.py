@@ -1,81 +1,73 @@
 """
-BM25 over formula symbols: the sparse baseline, and the first end-to-end test of
-the evaluation pipeline.
+Sparse formula retrieval: BM25 or TF-IDF over bags of index terms (src.baselines.terms).
 
-Each visual id is represented by the symbols of its SLT in reading order (identifier,
-number, operator and text leaves, Unicode NFKC-normalised so that 𝑥 and x match),
-as unigrams plus adjacent-symbol bigrams. Formulas without SLT fall back to LaTeX
-tokens. Scoring is standard Okapi BM25 over a sparse document × term matrix.
+The original baseline is BM25 over SLT symbols and bigrams (scheme slt_symbols); its index
+stays in data/processed/bm25 and its runs are named bm25_<split>. Every other index goes to
+data/processed/sparse/<name>, with name = <model>_<scheme>[_<extra levels>], and its runs to
+runs/<name>_<split>.tsv.
+
+  bm25   Okapi BM25 (k1, b) over term counts
+  tfidf  (1 + ln tf) * ln(N / df) document weights, L2-normalised (cosine ranking);
+         query terms weighted (1 + ln qtf) * idf
+
+Queries are turned into terms with the same scheme and levels as the index (stored in its
+params.json), so a search can never mix representations.
 
 Usage (on the server, after `python -m src.data.visual_index`):
-    python -m src.baselines.bm25 build
-    python -m src.baselines.bm25 search --split dev
-    python -m src.eval.evaluate runs/bm25_dev.tsv --split dev
+    python -m src.baselines.bm25 build                                        # original baseline
+    python -m src.baselines.bm25 build --scheme slt_pairs
+    python -m src.baselines.bm25 build --model tfidf --scheme latex_tokens
+    python -m src.baselines.bm25 build --scheme tree_pairs --levels unified   # Week 2
+    python -m src.baselines.bm25 search --split dev                           # original baseline
+    python -m src.baselines.bm25 search --split dev --name bm25_slt_pairs
+    python -m src.eval.evaluate runs/bm25_slt_pairs_dev.tsv --split dev
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import time
-import unicodedata
 from array import array
 from collections import Counter
+from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import scipy.sparse as sp
 
-from src.data.mathml import parse
+from src.baselines.terms import LEVELS, SCHEMES, TREE_SCHEMES, formula_terms, slt_symbol_terms
 from src.data.paths import PROCESSED_DIR, REPO_ROOT, VISUAL_INDEX_DIR
 from src.data.topics import load_topics
 from src.data.visual_index import iter_batches
 from src.eval.metrics import MAX_DEPTH, Run
 from src.eval.runs import write_run
 
-INDEX_DIR = PROCESSED_DIR / "bm25"
+INDEX_DIR = PROCESSED_DIR / "bm25"   # the original baseline, bm25_slt_symbols
+SPARSE_DIR = PROCESSED_DIR / "sparse"
 RUNS_DIR = REPO_ROOT / "runs"
-
-_LEAF_TAGS = {"mi", "mn", "mo", "mtext", "ms"}
-_INVISIBLE = {"\u2061", "\u2062", "\u2063", "\u2064"}  # function application, invisible times/separator/plus
-_LATEX_TOKEN_RE = re.compile(r"\\[A-Za-z]+|[A-Za-z0-9]|[^\s{}]")
-
-
-# ---------------------------------------------------------------------------
-# Tokenisation
-# ---------------------------------------------------------------------------
-
-def slt_symbols(slt: Optional[str]) -> Optional[List[str]]:
-    """Leaf symbols of an SLT in document order, or None if it cannot be parsed."""
-    root = parse(slt)
-    if root is None:
-        return None
-    symbols = []
-    for elem in root.iter():
-        if elem.tag in _LEAF_TAGS and elem.text:
-            s = unicodedata.normalize("NFKC", elem.text).strip()
-            if s and s not in _INVISIBLE:
-                symbols.append(s)
-    return symbols
-
-
-def latex_symbols(latex: str) -> List[str]:
-    return _LATEX_TOKEN_RE.findall(latex or "")
+BASELINE_NAME = "bm25_slt_symbols"
+MODELS = ("bm25", "tfidf")
 
 
 def tokens(slt: Optional[str], latex: str = "") -> List[str]:
-    """Unigrams and adjacent bigrams of the formula's symbols."""
-    symbols = slt_symbols(slt)
-    if symbols is None:
-        symbols = latex_symbols(latex)
-    return symbols + [f"{a} {b}" for a, b in zip(symbols, symbols[1:])]
+    """Terms of the original baseline (SLT symbols + bigrams); used by src.rerank.build."""
+    return slt_symbol_terms(slt, latex)
 
 
-def _tokenize_batch(pairs: Sequence) -> List[List[str]]:
-    return [tokens(slt, latex) for slt, latex in pairs]
+def index_name(model: str, scheme: str, levels: Sequence[str] = ("exact",)) -> str:
+    return "_".join([model, scheme] + [l for l in levels if l != "exact"])
+
+
+def index_dir(name: str) -> Path:
+    return INDEX_DIR if name == BASELINE_NAME else SPARSE_DIR / name
+
+
+def _terms_batch(rows: Sequence[Tuple[Optional[str], Optional[str], Optional[str]]], scheme: str,
+                 levels: Tuple[str, ...]) -> List[List[str]]:
+    return [formula_terms(scheme, slt, opt, latex or "", levels) for slt, opt, latex in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -83,34 +75,57 @@ def _tokenize_batch(pairs: Sequence) -> List[List[str]]:
 # ---------------------------------------------------------------------------
 
 class BM25Index:
-    """Documents × terms matrix of BM25 term weights (CSC, so query-term columns slice fast)."""
+    """Documents x terms weight matrix (CSC, so query-term columns slice fast); BM25 or TF-IDF."""
 
-    def __init__(self, weights: sp.csc_matrix, vocab: Dict[str, int], doc_ids: List[str], params: dict):
-        self.weights, self.vocab, self.doc_ids, self.params = weights, vocab, doc_ids, params
+    def __init__(self, weights: sp.csc_matrix, vocab: Dict[str, int], doc_ids: List[str], params: dict,
+                 idf: Optional[np.ndarray] = None):
+        self.weights, self.vocab, self.doc_ids, self.params, self.idf = weights, vocab, doc_ids, params, idf
 
     @classmethod
     def from_counts(cls, counts: sp.csr_matrix, vocab: Dict[str, int], doc_ids: List[str],
-                    k1: float = 1.2, b: float = 0.75) -> "BM25Index":
+                    k1: float = 1.2, b: float = 0.75, model: str = "bm25", scheme: str = "slt_symbols",
+                    levels: Sequence[str] = ("exact",)) -> "BM25Index":
         n_docs = counts.shape[0]
-        doc_len = np.asarray(counts.sum(axis=1)).ravel().astype(np.float64)
-        avg_len = doc_len.mean() if n_docs else 0.0
         df = np.bincount(counts.indices, minlength=counts.shape[1])
-        idf = np.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
-
         tf = counts.data.astype(np.float64)
-        row_len = np.repeat(doc_len, np.diff(counts.indptr))
-        norm = tf + k1 * (1.0 - b + b * row_len / avg_len)
-        data = (idf[counts.indices] * tf * (k1 + 1.0) / norm).astype(np.float32)
-        weights = sp.csr_matrix((data, counts.indices, counts.indptr), shape=counts.shape).tocsc()
-        params = {"k1": k1, "b": b, "n_docs": n_docs, "avg_len": float(avg_len), "n_terms": len(vocab)}
-        return cls(weights, vocab, doc_ids, params)
+        per_row = np.diff(counts.indptr)
+        params = {"model": model, "scheme": scheme, "levels": list(levels), "n_docs": n_docs, "n_terms": len(vocab)}
+        if model == "bm25":
+            doc_len = np.asarray(counts.sum(axis=1)).ravel().astype(np.float64)
+            avg_len = doc_len.mean() if n_docs else 0.0
+            idf = np.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+            norm = tf + k1 * (1.0 - b + b * np.repeat(doc_len, per_row) / avg_len)
+            data = idf[counts.indices] * tf * (k1 + 1.0) / norm
+            params.update(k1=k1, b=b, avg_len=float(avg_len))
+        elif model == "tfidf":
+            idf = np.log(n_docs / np.maximum(df, 1))
+            data = (1.0 + np.log(tf)) * idf[counts.indices]
+            rows = np.repeat(np.arange(n_docs, dtype=np.int64), per_row)
+            row_norm = np.sqrt(np.bincount(rows, weights=data * data, minlength=n_docs))
+            data = data / np.maximum(row_norm, 1e-12)[rows]
+        else:
+            raise ValueError(f"unknown model {model!r}; expected one of {MODELS}")
+        weights = sp.csr_matrix((data.astype(np.float32), counts.indices, counts.indptr), shape=counts.shape).tocsc()
+        return cls(weights, vocab, doc_ids, params, idf.astype(np.float32))
 
-    def search(self, query_tokens: List[str], k: int = MAX_DEPTH) -> Dict[str, float]:
-        qtf = Counter(t for t in query_tokens if t in self.vocab)
+    @property
+    def name(self) -> str:
+        p = self.params
+        return index_name(p.get("model", "bm25"), p.get("scheme", "slt_symbols"), p.get("levels", ["exact"]))
+
+    def query_terms(self, slt: Optional[str], opt: Optional[str], latex: str = "") -> List[str]:
+        p = self.params
+        return formula_terms(p.get("scheme", "slt_symbols"), slt, opt, latex or "", tuple(p.get("levels", ["exact"])))
+
+    def search(self, query_terms: List[str], k: int = MAX_DEPTH) -> Dict[str, float]:
+        qtf = Counter(t for t in query_terms if t in self.vocab)
         if not qtf:
             return {}
         cols = [self.vocab[t] for t in qtf]
-        scores = self.weights[:, cols] @ np.array([qtf[t] for t in qtf], dtype=np.float32)
+        q = np.array([qtf[t] for t in qtf], dtype=np.float32)
+        if self.params.get("model", "bm25") == "tfidf":
+            q = (1.0 + np.log(q)) * self.idf[cols]
+        scores = self.weights[:, cols] @ q
         nonzero = np.flatnonzero(scores)
         if len(nonzero) > k:
             nonzero = nonzero[np.argpartition(-scores[nonzero], k - 1)[:k]]
@@ -122,78 +137,99 @@ class BM25Index:
         (out_dir / "vocab.json").write_text(json.dumps(self.vocab, ensure_ascii=False))
         (out_dir / "doc_ids.txt").write_text("\n".join(self.doc_ids))
         (out_dir / "params.json").write_text(json.dumps(self.params, indent=2))
+        if self.idf is not None:
+            np.save(out_dir / "idf.npy", self.idf)
 
     @classmethod
     def load(cls, out_dir: Path = INDEX_DIR) -> "BM25Index":
         if not (out_dir / "weights.npz").exists():
-            raise FileNotFoundError(f"No BM25 index in {out_dir}; run `python -m src.baselines.bm25 build`")
+            raise FileNotFoundError(f"No index in {out_dir}; run `python -m src.baselines.bm25 build`")
+        idf_path = out_dir / "idf.npy"
         return cls(sp.load_npz(out_dir / "weights.npz").tocsc(),
                    json.loads((out_dir / "vocab.json").read_text()),
                    (out_dir / "doc_ids.txt").read_text().split("\n"),
-                   json.loads((out_dir / "params.json").read_text()))
+                   json.loads((out_dir / "params.json").read_text()),
+                   np.load(idf_path) if idf_path.exists() else None)
 
 
-def build(k1: float, b: float, workers: int, batch_size: int = 20_000,
+def build(k1: float, b: float, workers: int, model: str = "bm25", scheme: str = "slt_symbols",
+          levels: Sequence[str] = ("exact",), batch_size: int = 20_000,
           visual_index_dir: Path = VISUAL_INDEX_DIR) -> BM25Index:
-    """Tokenise the visual index and build the BM25 matrix."""
+    """Turn every visual id into its bag of terms and build the weight matrix."""
     vocab: Dict[str, int] = {}
     doc_ids: List[str] = []
     indptr, indices, data = array("q", [0]), array("i"), array("f")
     t0 = time.time()
 
     def batches():
-        for batch in iter_batches(["visual_id", "slt", "latex"], batch_size=batch_size, out_dir=visual_index_dir):
+        for batch in iter_batches(["visual_id", "slt", "opt", "latex"], batch_size=batch_size,
+                                  out_dir=visual_index_dir):
             doc_ids.extend(batch.column("visual_id").to_pylist())
-            yield list(zip(batch.column("slt").to_pylist(), batch.column("latex").to_pylist()))
+            yield list(zip(batch.column("slt").to_pylist(), batch.column("opt").to_pylist(),
+                           batch.column("latex").to_pylist()))
 
+    work = partial(_terms_batch, scheme=scheme, levels=tuple(levels))
     with Pool(workers) as pool:
-        for docs in pool.imap(_tokenize_batch, batches()):
-            for toks in docs:
-                for term, count in Counter(toks).items():
+        for docs in pool.imap(work, batches()):
+            for terms in docs:
+                for term, count in Counter(terms).items():
                     indices.append(vocab.setdefault(term, len(vocab)))
                     data.append(count)
                 indptr.append(len(indices))
-            print(f"  tokenised {len(indptr) - 1:,} formulas, {len(vocab):,} terms ({time.time() - t0:.0f}s)",
-                  flush=True)
+            print(f"  {len(indptr) - 1:,} formulas, {len(vocab):,} terms ({time.time() - t0:.0f}s)", flush=True)
 
     counts = sp.csr_matrix((np.frombuffer(data, dtype=np.float32), np.frombuffer(indices, dtype=np.int32),
                             np.frombuffer(indptr, dtype=np.int64)), shape=(len(indptr) - 1, len(vocab)))
-    return BM25Index.from_counts(counts, vocab, doc_ids, k1=k1, b=b)
+    return BM25Index.from_counts(counts, vocab, doc_ids, k1=k1, b=b, model=model, scheme=scheme, levels=levels)
 
 
 def search_topics(index: BM25Index, split: str, k: int = MAX_DEPTH) -> Run:
-    run: Run = {}
-    for topic in load_topics(split).values():
-        run[topic.topic_id] = index.search(tokens(topic.slt, topic.latex), k)
-    return run
+    return {t.topic_id: index.search(index.query_terms(t.slt, t.opt, t.latex), k)
+            for t in load_topics(split).values()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_build = sub.add_parser("build", help="build the BM25 index from the visual index")
+    p_build = sub.add_parser("build", help="build an index from the visual index")
+    p_build.add_argument("--model", choices=MODELS, default="bm25")
+    p_build.add_argument("--scheme", choices=SCHEMES, default="slt_symbols")
+    p_build.add_argument("--levels", default="exact",
+                         help="comma-separated term levels for tree schemes: exact, unified, structure")
     p_build.add_argument("--k1", type=float, default=1.2)
     p_build.add_argument("--b", type=float, default=0.75)
     p_build.add_argument("--workers", type=int, default=8)
-    p_build.add_argument("--out-dir", type=Path, default=INDEX_DIR)
+    p_build.add_argument("--out-dir", type=Path, help="default: data/processed/bm25 for the baseline, "
+                                                       "else data/processed/sparse/<name>")
 
     p_search = sub.add_parser("search", help="retrieve for every topic of a split and write a run file")
     p_search.add_argument("--split", required=True, help="train/dev/test or arqmath1/2/3")
-    p_search.add_argument("--index-dir", type=Path, default=INDEX_DIR)
-    p_search.add_argument("--out", type=Path, help="run file (default runs/bm25_<split>.tsv)")
-    p_search.add_argument("--run-id", default="bm25")
+    p_search.add_argument("--name", default=BASELINE_NAME, help="index name, e.g. bm25_slt_pairs")
+    p_search.add_argument("--index-dir", type=Path, help="overrides --name")
+    p_search.add_argument("--out", type=Path, help="run file (default runs/<run-id>_<split>.tsv)")
+    p_search.add_argument("--run-id", help="default: bm25 for the baseline, else the index name")
     args = parser.parse_args()
 
     if args.command == "build":
-        index = build(args.k1, args.b, args.workers)
-        index.save(args.out_dir)
-        print(f"BM25 index saved to {args.out_dir}: {index.params}")
+        requested = [l.strip() for l in args.levels.split(",") if l.strip()]
+        unknown = [l for l in requested if l not in LEVELS]
+        if unknown:
+            parser.error(f"unknown levels {unknown}; expected {LEVELS}")
+        levels = [l for l in LEVELS if l == "exact" or l in requested]
+        if len(levels) > 1 and args.scheme not in TREE_SCHEMES:
+            parser.error(f"--levels only applies to tree schemes {TREE_SCHEMES}")
+        name = index_name(args.model, args.scheme, levels)
+        index = build(args.k1, args.b, args.workers, args.model, args.scheme, levels)
+        out_dir = args.out_dir or index_dir(name)
+        index.save(out_dir)
+        print(f"{name} index saved to {out_dir}: {index.params}")
     else:
-        index = BM25Index.load(args.index_dir)
+        index = BM25Index.load(args.index_dir or index_dir(args.name))
+        run_id = args.run_id or ("bm25" if index.name == BASELINE_NAME else index.name)
         run = search_topics(index, args.split)
-        out = args.out or RUNS_DIR / f"{args.run_id}_{args.split}.tsv"
-        write_run(run, out, args.run_id)
+        out = args.out or RUNS_DIR / f"{run_id}_{args.split}.tsv"
+        write_run(run, out, run_id)
         empty = [t for t, docs in run.items() if not docs]
         print(f"Wrote {out} ({len(run)} topics" + (f", {len(empty)} with no results: {empty[:5]}" if empty else "") + ")")
 
