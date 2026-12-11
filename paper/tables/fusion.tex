@@ -1,0 +1,27 @@
+% Table 5 (RQ3): each sparse run fused with each GNN, complementarity diagnostics, test.
+% Source: docs/results_log.md ("Fused with gnn_ft_final (RRF), complementarity diagnostics" and the pretrained table).
+\providecommand{\sig}{\textsuperscript{*}}
+\begin{table}[t]
+\caption{Fusion with the GNN (RRF, test). Alone: the sparse run's nDCG$'$. Fused: nDCG$'$ of the fusion with the
+fine-tuned (FT) or pretrained (PT) GNN. $\Delta$: fused FT minus the baseline fusion (first row). Overlap:
+Jaccard of the relevant formulas in the sparse and FT-GNN top 100s; only: relevant formulas per topic in the
+sparse top 100 but not the GNN's. \sig\,$p<0.05$. FT GNN alone: 0.661; PT GNN alone: 0.633.}
+\label{tab:fusion}
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lllllll@{}}
+\toprule
+Sparse run (BM25) & Alone & FT & $\Delta$ & Overlap & Only & PT \\
+\midrule
+SLT symbols (baseline) & 0.604 & 0.715 & --            & 0.366 & 5.38 & 0.702 \\
+LaTeX tokens           & 0.623 & 0.726 & $+$0.011      & 0.377 & 5.92 & 0.715 \\
+SLT pairs              & 0.655 & 0.737 & $+$0.022\sig  & 0.407 & 7.00 & 0.727 \\
+\quad + generalised    & 0.684 & 0.734 & $+$0.019\sig  & 0.453 & 7.24 & 0.724 \\
+OPT pairs              & 0.694 & 0.741 & $+$0.025\sig  & 0.442 & 6.62 & 0.731 \\
+\quad + generalised    & 0.704 & 0.737 & $+$0.022\sig  & 0.490 & 6.24 & 0.726 \\
+OPT paths              & 0.689 & 0.743 & $+$0.028\sig  & 0.434 & 6.97 & 0.735 \\
+Tree pairs             & 0.706 & \textbf{0.751} & $+$0.036\sig & 0.438 & \textbf{7.53} & \textbf{0.742} \\
+\quad + generalised    & \textbf{0.729} & 0.748 & $+$0.033\sig & \textbf{0.501} & 7.49 & 0.741 \\
+\bottomrule
+\end{tabular}
+\end{table}

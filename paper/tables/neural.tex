@@ -1,0 +1,31 @@
+% Table 2 (RQ2/RQ3): the best sparse run against the neural baselines, fusions and published runs, test.
+% Source: docs/results_log.md ("Test head-to-head", "TEST: pretrained GNN").
+\providecommand{\up}{\textsuperscript{$\blacktriangle$}}
+\providecommand{\dn}{\textsuperscript{$\triangledown$}}
+\begin{table}[t]
+\caption{Best sparse run against the neural baselines, fusions and published ARQMath-3 runs (test, 76 topics).
+\up/\dn: significantly better/worse than BM25 with generalised tree pairs ($p<0.05$). J@10: share of the top 10
+that was judged; published runs were in the judgment pools, ours were not.}
+\label{tab:neural}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+System & nDCG$'$ & MAP$'$ & P$'$@10 & J@10 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Single systems}} \\
+BM25, SLT symbols (baseline)       & 0.604\dn & 0.396\dn & 0.579\dn & 0.57 \\
+BM25, tree pairs + generalised     & 0.729    & 0.523    & 0.630    & 0.76 \\
+GNN, pretrained                    & 0.633\dn & 0.468\dn & 0.647    & 0.59 \\
+GNN, fine-tuned                    & 0.661\dn & 0.503    & 0.680\up & 0.62 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Fused with the fine-tuned GNN (RRF)}} \\
+BM25 baseline + GNN                & 0.715    & 0.517    & 0.642    & 0.77 \\
+Hybrid: best BM25 + GNN            & \textbf{0.748}\up & 0.553\up & 0.653    & 0.80 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Published ARQMath-3 runs}} \\
+TangentCFT2ED (automatic)          & 0.694\dn & 0.480\dn & 0.611    & 1.00 \\
+Approach0 fusion (manual)          & 0.720    & \textbf{0.568} & \textbf{0.688}\up & 0.98 \\
+\bottomrule
+\end{tabular}
+\end{table}

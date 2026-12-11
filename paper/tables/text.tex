@@ -1,0 +1,26 @@
+% Table 6: surrounding text, lexical (BM25) vs dense (all-MiniLM-L6-v2). Source: docs/results_log.md
+% ("Equal-weight RRF with text", "Tuned linear fusion with text", "Text as reordering only", "Dense text ...").
+\providecommand{\sig}{\textsuperscript{*}}
+\begin{table}[t]
+\caption{Adding surrounding text ($\Delta$nDCG over the base run without text). Dev: 5-fold cross-validated
+weight (equal RRF: no weight). Test: weight fixed on dev; prime and standard (unjudged = non-relevant)
+nDCG over the top 1000. $\Delta$J@10: change in the judged share of the top 10. Lexical text was not carried
+to test because it gave no gain on dev. Tree+gen.: BM25 with generalised tree pairs; hybrid: that run fused
+with the fine-tuned GNN. \sig\,$p<0.05$.}
+\label{tab:text}
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+Text, fusion & Base & Dev & Test$'$ & Test std & $\Delta$J@10 \\
+\midrule
+BM25, equal RRF   & Tree pairs & $-$0.029\sig & -- & -- & -- \\
+BM25, tuned linear & Tree+gen.  & $+$0.000 & -- & -- & -- \\
+BM25, reorder only & Tree+gen.  & $-$0.003 & -- & -- & -- \\
+BM25, reorder only & Hybrid     & $-$0.003 & -- & -- & -- \\
+\midrule
+Dense, reorder only & Tree+gen. & $+$0.005 & $+$0.014\sig & $+$0.005 & $-$0.067\sig \\
+Dense, reorder only & Hybrid    & $+$0.004 & $+$0.007     & $-$0.019 & $-$0.082\sig \\
+\bottomrule
+\end{tabular}
+\end{table}

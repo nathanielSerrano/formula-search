@@ -1,0 +1,22 @@
+% Table 3 (RQ2): rank-depth crossover under prime and standard measures, test.
+% Source: docs/results_log.md ("Extra measures, test", pretrained "Extra measures").
+\begin{table}[t]
+\caption{Where each system leads, by rank depth (test). Prime: unjudged formulas removed (ARQMath protocol);
+standard: unjudged formulas count as non-relevant. Cells: prime / standard. BM25: tree pairs + generalised.
+Best per row in bold.}
+\label{tab:depth}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Measure & BM25 & GNN, fine-tuned & GNN, pretrained \\
+\midrule
+nDCG@10  & 0.700 / \textbf{0.588} & \textbf{0.740} / 0.552 & 0.721 / 0.531 \\
+P@10     & 0.630 / \textbf{0.512} & \textbf{0.680} / 0.482 & 0.647 / 0.450 \\
+nDCG@100 & \textbf{0.733} / \textbf{0.498} & 0.664 / 0.417 & 0.636 / 0.389 \\
+P@100    & \textbf{0.287} / \textbf{0.174} & 0.243 / 0.134 & 0.227 / 0.123 \\
+bpref    & \textbf{0.506}         & 0.502           & 0.471 \\
+J@10     & 0.76                   & 0.62            & 0.59 \\
+\bottomrule
+\end{tabular}
+\end{table}
