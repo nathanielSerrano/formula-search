@@ -26,6 +26,20 @@ venv/
 env/
 .env
 
+# ── Paper ──────────────────────────────────────────────────────────
+paper/*.aux
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.synctex.gz
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.synctex(busy)
+paper/notes.md
+paper/*.log
+paper/*.toc
+paper/paper.pdf
+
 # ── Editors and OS ──────────────────────────────────────────────────────────
 .DS_Store
 .idea/
