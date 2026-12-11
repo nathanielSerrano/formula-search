@@ -679,6 +679,65 @@ checkpoint's vocab_path points at ~/formula-retrieval/..., symlinked on Ant).
 
 ---
 
+## Published comparison points (read from the papers, 2026-12-11)
+
+Not significance-testable (no run files); quote "as reported".
+
+**SSEmb** (Li & Chen, arXiv 2508.04162v2, "submitted to CIKM '25"; check the final venue before citing). ARQMath-3,
+76 topics; nDCG′@10 / P′@5 / P′@10 only, unjudged removed, H+M relevant, deduplicated by visual id (same protocol
+as ours). Structure: GIN graph contrastive learning on Operator Graphs (OPT with shared subtrees), augmentation
+by attribute masking + substructure substitution (leaves replaced by wildcards with p1 = 0.3). Text:
+Sentence-BERT (all-MiniLM-L6-v2) over the post text, truncated to 1,024 characters. Ranking: top 500,000 by
+structure, then λ = 0.5 weighted cosine of structure and text (λ value given; no validation set described).
+
+| System (ARQMath-3) | Input | nDCG′@10 | P′@5 | P′@10 |
+|---|---|---|---|---|
+| Tangent-S (baseline) | formula | 0.5765 | 0.5579 | 0.5105 |
+| MathDowsers (best run) | formula | 0.6081 | 0.6289 | 0.5487 |
+| XY-Phoc | formula | 0.6382 | 0.6316 | 0.5632 |
+| TangentCFT2 | formula | 0.6211 | 0.6289 | 0.5342 |
+| TangentCFT2ED | formula | 0.6868 | 0.7026 | 0.6105 |
+| Approach0 (manual) | formula | 0.7511 | 0.7632 | 0.6882 |
+| SSEmb StructEmb only (ablation) | formula | 0.6762 | 0.6974 | 0.6211 |
+| SSEmb (structure + text) | formula + text | 0.7343 | 0.7632 | 0.6803 |
+| Approach0 + SSEmb (RRF) | formula + text | 0.7837 | — | 0.7158 |
+| **Ours: BM25 tree_pairs_unified** | formula | 0.7000 | 0.6947 | 0.6303 |
+| **Ours: pretrained GNN** | formula | 0.7210 | 0.7342 | 0.6474 |
+| **Ours: fine-tuned GNN** | formula | 0.7396 | 0.7447 | 0.6803 |
+| **Ours: hybrid (BM25 + fine-tuned GNN)** | formula | 0.7159 | 0.7368 | 0.6526 |
+
+Readings: every one of our formula-only systems is above SSEmb's formula-only StructEmb (0.676) and every
+automatic formula-only ARQMath-3 run on nDCG′@10. SSEmb's text adds +0.058 nDCG′@10 (0.676 → 0.734), the opposite
+of our BM25 text result: dense semantic text vs our sparse bag of words, a weaker structural base for them, and
+the gain measured at @10 only. Report as a limitation / contrast, not as a contradiction we can explain.
+
+**MathDowsers / Tangent-L** (Ng, Fraser, Kassaie & Tompa, ARQMath-2 working notes, CLEF 2021, "Dowsing for
+Answers to Math Questions: Ongoing Viability of Traditional MathIR"). Tangent-L = Lucene, BM25+ over a bag of
+"math tokens" capturing local characteristics of the SLT (Presentation MathML only), plus text tokens; adds
+repetition tokens (pairs of repeated symbols with their SLT paths) and optional normalisation flags
+(commutativity, symmetry, alternative notation, operator unification, inequality equivalence; only
+commutativity used in the primary run). They note that correct handling of operator precedence "requires that
+the math formulas be parsed properly", which is hard from layout-only input: no OPT terms. Parameters chosen on
+ARQMath-1. Task 2 formula-centric run: average 1.16 s/query on a 4-core laptop CPU; formula index 4.7 GB (du).
+
+| ARQMath-2 Task 2 (H+M) | nDCG′ | MAP′ | P′@10 | bpref |
+|---|---|---|---|---|
+| Tangent-S (baseline) | 0.492 | 0.272 | 0.419 | 0.290 |
+| MathDowsers formulaBase (best automatic run) | 0.552 | 0.333 | 0.450 | 0.348 |
+| Approach0 P300 (manual, best run) | 0.555 | 0.361 | 0.488 | 0.362 |
+| DPRL ltrall | 0.445 | 0.216 | 0.333 | 0.228 |
+| Ours (dev = ARQMath-2, 58 topics): bm25 baseline | 0.514 | 0.314 | 0.452 | — |
+| Ours: bm25_slt_pairs | 0.572 | 0.358 | 0.490 | — |
+| Ours: bm25_tree_pairs | 0.610 | 0.392 | 0.516 | — |
+| Ours: bm25_tree_pairs_unified | 0.648 | 0.405 | 0.510 | — |
+
+Readings: on ARQMath-2, every relational BM25 run (SLT pairs and up) is above the best automatic ARQMath-2 run,
+which is itself BM25+ over SLT tokens, and above Approach0's manual run. Caveats: ARQMath-2 is our dev set
+(tree_pairs_unified was selected on it, so 0.648 is optimistic; slt_pairs / tree_pairs were not selected and
+are already above); their runs were pooled, ours not (judged@10 0.48–0.57), which disadvantages us.
+
+---
+
 ## Text-context extraction
 
 `python -m src.baselines.text extract` over Posts.V1.3.xml, 292 s with 12 workers.
