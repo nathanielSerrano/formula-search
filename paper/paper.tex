@@ -338,6 +338,67 @@ structure and text.
 \section{Discussion}
 \label{sec:discussion}
 
+\paragraph{Why relational terms work.} A pair term records one edge of a formula tree, so two formulas 
+that share a subexpression share all of that subexpression's pair terms, whatever surrounds it. 
+A bag of edges is therefore a cheap approximation of subtree matching, which is what 
+structural formula search engines compute explicitly~\cite{zhong2019leafroot,davila2017layout}. A bag 
+of symbols cannot do this: $x^2+y$ and $2^x+y$ have the same symbols but share only the edge 
+between $+$ and $y$. BM25 then adds two properties that suit formulas. Inverse document frequence 
+gives the most weight to rare structures, such as a distinctive nested function, rather than to common 
+ones like $x \xrightarrow{\text{sup}} 2$. And term frequency saturation keeps a long formula that repeats 
+one common pattern from outscoring a short one that matches the whole query. The two trees contribute 
+different evidence: the SLT matches notation, including notation with no operator meaning, while the OPT 
+matches operators, operator precedence, and argument order. Combining them helps because relevant formulas 
+can match on either one. Longer paths add little, because a path of three edges is largely implied by the 
+pairs it contains, while it multiplies the vocabulary by five. 
+
+\paragraph{Why the neural model leads at the top and BM25 below it.} The GNN compresses each formula into 
+one 256-dimensional vector and ranks by global similarity. That is effective for formulas that are close to 
+the query as a whole, which is where its P$'$@10 advantage comes from. But a formula that shares only part of 
+the query, such as one large subexpression, is pulled toward a different region of the embedding space, 
+while BM25 still adds up the evidence from every shared edge. Relevant formulas of this kind rank in BM25's 
+top 100 but not in the GNN's, which explains BM25's advantage at rank 100 and its more than seven relevant 
+formulas per topic that the GNN does not find (only@100). This also fits the failure analysis: when a topic has 
+few relevant formulas, there is little to gain deeper in the ranking, and the GNN's precision at the top decides. 
+We found no reliable relation between the size or depth of a formula and which system wins; the extreme topics we 
+describe, such as the deeply nested radical on which the GNN fails completely, are consistent with the limited reach 
+of four message-passing layers, but they are too few to establish it. Finally, the GNN's top-10 advantage depends 
+partly on the judgments: more of its top ten were never judged, and under standard measures BM25 is ahead at rank 10 
+as well. 
+
+\paragraph{Why generalization is absorbed.} Generalized terms help BM25 by matching formulas that differ only in their 
+variable names or numbers. But the GNN already treats such formulas as similar: its pretraining augmentations rename 
+variables and replace numbers in one view of each pair and teach the encoder to ignore the change, and the pretrained model, 
+which never saw a relevance judgment, shows the same absorption as the fine-tuned one. Generalization therefore makes BM25 find 
+more of the formulas the GNN already finds, as the rising overlap shows, and adds less in fusion than exact terms. More generally, 
+the best sparse system alone is not necessarily the best partner for a neural model. Effectiveness alone still predicts most of the fused 
+effectiveness, but between sparse runs of similar quality, the one that agrees least with the neural model makes the better fusion. 
+A practitioner building a hybrid should measure what each component adds to the other, not only how well it does alone. Equal-weight RRF 
+also has a cost: every fusion has a lower P$'$@10 than the GNN alone, because RRF gives the sparse run's top ranks the same 
+weight as the GNN's. 
+
+\paragraph{What the text results do and do not show.} We cannot tell from these judgments whether surrounding text helps 
+formula retrieval. The pools were built from formula retrieval systems, so the formulas that text promotes, those with similar 
+contexts but less similar notation, were mostly never judged. Under prime measures, the dense text gain is significant for 
+the sparse run, but it nearly vanishes when unjudged formulas count as non-relevant, and the true effect lies somewhere 
+between the two. The same caution applies to any new kind of system evaluated on these pools. 
+
+\paragraph{Implications.} Our results show that the gap between traditional and neural formula retrieval depends mostly on 
+the representation given to the traditional model. A BM25 baseline over symbol bags understates what sparse retrieval can do 
+by more than 0.1 nDCG$'$; neural formula retrieval should be compared against a structural BM25 baseline. Structural BM25 also 
+has practical advantages: it needs no training data and no GPU, its index is half the size of the embedding cache, and each score 
+can be explained by listing the matched pairs, which also shows a user why a formula was retrieved. The neural model remains 
+useful as a component: fusion is still significantly better than either system alone. 
+
+\paragraph{Limitations.} First, our runs were not part of the ARQMath pools. Their top tens are 76--80\% judged, against 98--100\% 
+for the published runs, so comparisons with published systems carry more uncertainty than the significance tests suggest; we addressed 
+this with prime measures, standard-measure bounds, and bpref, but only new judgments would remove it. Second, we did not tune Bm25, 
+so the sparse results are, if anything, an underestimate. Third, we selected among thirteen representations on 58 dev topics; the 
+test split was used once, but the dev numbers are optimistic. Fourth, we compare against one neural architecture, trained once per stage, 
+with no cross-encoder or large language model baselines. Fifth, our text experiments use one context window and one sentence encoder, and text 
+only reorders formula candidates. Finally, we study formula retrieval only; whether the same representations help answer retrieval 
+(ARQMath Task~1) is left open.
+
 \section{Conclusion}
 \label{sec:conclusion}
 
