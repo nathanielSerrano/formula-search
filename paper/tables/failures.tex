@@ -2,7 +2,7 @@
 % Source: docs/results_log.md ("Per-topic failure analysis", A = bm25_tree_pairs_unified vs B = fine-tuned GNN).
 \providecommand{\sig}{\textsuperscript{*}}
 \begin{table}[t]
-\caption{Best BM25 minus the fine-tuned GNN, by property of the query formula (test, topics split into thirds).
+\caption{Best BM25 minus the fine-tuned GNN, by property of the query formula (test, topics split at the tertiles of each property).
 Size: SLT nodes; variables: distinct single-letter variables; depth: OPT depth; relevant: relevant formulas
 in the judgments. W/L on nDCG$'$. \sig\,$p<0.05$.}
 \label{tab:failures}
@@ -15,16 +15,16 @@ Property & Third & $n$ & $\Delta$nDCG$'$ & W/L & $\Delta$P$'$@10 \\
 All       & --        & 76 & $+$0.069\sig & 54/21 & $-$0.050\sig \\
 \midrule
 Size      & $\le$10   & 26 & $+$0.093\sig & 20/6  & $-$0.031 \\
-          & 10--17    & 26 & $+$0.051     & 18/8  & $-$0.123\sig \\
+          & 11--17    & 26 & $+$0.051     & 18/8  & $-$0.123\sig \\
           & $>$17     & 24 & $+$0.061\sig & 16/7  & $+$0.008 \\
 Variables & $\le$2    & 41 & $+$0.085\sig & 30/10 & $-$0.017 \\
-          & 2--3      & 14 & $+$0.049     & 7/7   & $-$0.114\sig \\
-          & $>$3      & 21 & $+$0.050\sig & 17/4  & $-$0.071 \\
+          & 3         & 14 & $+$0.049     & 7/7   & $-$0.114\sig \\
+          & $\ge$4    & 21 & $+$0.050\sig & 17/4  & $-$0.071 \\
 Depth     & $\le$3    & 27 & $+$0.060\sig & 20/7  & $-$0.104\sig \\
-          & 3--5      & 38 & $+$0.067\sig & 25/12 & $-$0.016 \\
-          & $>$5      & 11 & $+$0.097\sig & 9/2   & $-$0.036 \\
+          & 4--5      & 38 & $+$0.067\sig & 25/12 & $-$0.016 \\
+          & $\ge$6    & 11 & $+$0.097\sig & 9/2   & $-$0.036 \\
 Relevant  & $\le$24   & 26 & $+$0.010     & 12/13 & $-$0.112\sig \\
-          & 24--45    & 25 & $+$0.106\sig & 21/4  & $+$0.008 \\
+          & 25--45    & 25 & $+$0.106\sig & 21/4  & $+$0.008 \\
           & $>$45     & 25 & $+$0.092\sig & 21/4  & $-$0.044 \\
 \bottomrule
 \end{tabular}

@@ -191,6 +191,150 @@ The sparse indexes and runs are deterministic. Indexes were built on a 16-core s
 \section{Evaluation and Results}
 \label{sec:eval}
 
+\input{tables/representations.tex}
+
+Unless stated otherwise, all numbers are on the ARQMath-3 test set (76 topics), with 
+configurations fixed on ARQMath-2. Significance refers to the paired randomization test 
+at $p < 0.05$. 
+
+\subsection{RQ1: Representation and Preprocessing}
+\label{sec:rq1}
+
+Table~\ref{tab:representations} reports every sparse representation on dev and test. The 
+ordering of representations is the same on both splits, and the configuration selected 
+on dev, BM25 over generalized tree pairs, is also the best on test.
+
+\paragraph{Tokenization comes first.} Treating \LaTeX{} as plain text destroys formulas: 
+\LaTeX{} words reach only 0.357 nDCG$'$, against 0.604 for the baseline, and lose on 
+69 of 76 topics. Once operators and symbols are kept as tokens, the source of the symbols 
+no longer matters: \LaTeX{} tokens and SLT symbols are statistically indistinguishable 
+on both dev (0.510 vs.\ 0.514, $p = 0.85$) and test (0.623 vs.\ 0.604, $p = 0.29$). 
+
+\paragraph{Relational terms give the largest gains.} Indexing edges instead of symbols 
+improves nDCG$'$ by 0.051 (SLT pairs), 0.090 (OPT pairs), and 0.084 (OPT paths), all 
+significant, with significant gains in MAP$'$ and P$'$@10 as well. Longer paths do not 
+help: OPT paths have five times the vocabulary of OPT pairs (4.0M vs.\ 0.8M terms) but 
+no better effectiveness (0.689 vs.\ 0.694). 
+
+\paragraph{The two trees are complementary.} SLT pairs and OPT pairs reach 0.655 and 
+0.694 alone, but 0.706 in one bag (tree pairs), which improves on the baseline on 62 
+of 76 topics. The same holds on dev (0.572 and 0.577 alone, 0.610 combined). 
+
+\paragraph{Generalization adds to every tree.} Generalized copies raise nDCG$'$ by 0.028 
+for SLT pairs, 0.011 for OPT pairs, and 0.023 for tree pairs; on dev, the gain for tree 
+pairs is significant (0.038, $p = 0.011$). The best run, generalized tree pairs, reaches 
+0.729 nDCG$'$, 0.523 MAP$'$, and 0.630 P$'$@10, improving on the baseline by 0.125, 
+0.127, and 0.051 (all significant). Its gains are broad: they are significant in every 
+third of the topics when split by query size, number of variables, or tree depth, with 
+a week trend toward larger gains for deeper formulas (0.099, 0.135, and 0.158 by depth third). 
+
+\paragraph{BM25 outperforms TF-IDF.} For every representation tested, BM25 is ahead of 
+TF-IDF (SLT symbols: 0.604 vs.\ 0.568, significant; tree pairs: 0.706 vs.\ 0.673), even 
+though BM25 was not tuned. TF-IDF over SLT symbols is significantly worse than the 
+BM25 baseline, while relational terms lift TF-IDF well above it. 
+
+For context, the best automatic ARQMath-2 run, MathDowsers' BM25+ over SLT tokens~\cite{ng2021dowsing}, 
+reported 0.552 nDCG$'$ on ARQMath-2, our dev set. BM25 over SLT pairs, a configuration 
+we did not select on dev, already reaches 0.572 there, although published runs were in 
+the judgment pools and ours were not. 
+
+\subsection{RQ2: Sparse verses Neural Retrieval}
+\label{sec:rq2}
+
+\input{tables/neural.tex} 
+
+Table~\ref{tab:neural} compares the best sparse run with the two neural baselines. Against 
+the pretrained GNN, which like BM25 uses no relevance judgments, BM25 with generalized 
+tree pairs is significantly better on nDCG$'$ ($+0.097$, 61 wins and 15 losses) and MAP$'$ 
+($+0.054$), with no significant difference in P$'$@10. Fine-tuning narrows the gap 
+but does not close it: BM25 remains significantly better on nDCG$'$ ($+0.069$, 54/21), MAP$'$ 
+is not significantly different, and the fine-tuned GNN is significantly better on P$'$@10 
+($+0.050$). The single sparse run is also significantly better than TangentCFT2ED, the 
+best automatic ARQMath-3 run we compare with, on nDCG$'$ and MAP$'$, and statistically tied 
+on nDCG$'$ with Approach0's fusion run, which used manually corrected query formulas. As 
+reported by its authos, the recent contrastive model of Amador and Zanibbi~\cite{amador2025contrastive} 
+reaches 0.701 nDCG$'$ on the same topics. 
+
+\input{tables/depth.tex}
+
+\paragraph{The neural advantage is at the top of the ranking.} 
+Table~\ref{tab:depth} breaks the comparison down by rank depth. Under prime measures, the 
+fine-tuned GNN leads at rank 10 (nDCG@10 0.740 vs.\ 0.700) and BM25 leads at rank 100 
+(nDCG@100 0.733 vs.\ 0.664; P@100 0.287 vs.\ 0.243). The rank-100 advantage holds 
+when unjudged formulas count as non-relevant, but the top-10 advantage reverses: BM25 
+then leads at rank 10 as well (P@10 0.512 vs.\ 0.482), because a larger share of the 
+GNN's top 10 was never judged (J@10 0.62 vs.\ 0.76). The true P@10 of the GNN therefore 
+lies between 0.48 and 0.68 and that of BM25 between 0.51 and 0.63, so the top-10 comparison 
+is inconclusive, while BM25's advantage deeper in the ranking is robust. The pretrained 
+GNN shows the same pattern. 
+
+\input{tables/failures.tex} 
+
+\paragraph{Where each system succeeds.} Table~\ref{tab:failures} splits the test topics 
+by properties of the query formula. BM25's nDCG$'$ advantage is positive in all twelve 
+groups and significant in nine; its correlation with formula size, number of variables, 
+or depth is not significant and changes sign between dev and test. The only significant 
+trend is with the number of relevant formulas ($\rho = 0.29$, $; = 0.011$, test only): when 
+a topic has few relevant formulas, the two systems tie on nDCG$'$ and the GNN has the better P$'$@10 
+(0.458 vs.\ 0.346). Individual topics show where the designs differ. For a deeply nested 
+radical expression (dev topic B.211, OPT depth 17), BM25 reaches 0.409 nDCG$'$ and the GNN 
+0.000; long formulas with distinctive subexpressions (e.g., B.342, $+0.398$) also favor BM25. 
+The GNN wins where the notation is generic and the meaning matters, such as $(a+b, a-b) = 1$ 
+written for a greatest common divisor (B.347, $-0.232$) or $f(f(z)) = \sin z$ (dev B.245, $-0.335$). 
+Extreme differences come mostly from topics with few relevant formulas, so we treat them as 
+illustrations only. 
+
+\subsection{RQ3: Fusion with the Neural Model} 
+\label{sec:rq3}
+
+\input{tables/fusion.tex} 
+
+Better sparse representations give a better hybrid. Fusing generalized tree pairs with the 
+fine-tuned GNN reaches 0.748 nDCG$'$ and 0.553 MAP$'$ (Table~\ref{tab:neural}), significantly 
+better than the BM25 baseline fused with the same GNN ($+0.033$ and $+0.036$, both $p \le 0.001$) 
+and than the sparse run alone ($+0.019$ and $+0.030$). It is significantly better than TangentCFT2ED 
+on nDCG$'$ and MAP$'$ and statistically tied with Approach0's manual run on all three measures. 
+As with the neural baselines alone, the gains are below rank 10: every fusion has a lower P$'$@10 
+(0.64--0.66) than the fine-tuned GNN alone (0.680). 
+
+Table~\ref{tab:fusion} shows that the GNN's contribution shrinks as the sparse run improves: fusion 
+adds 0.111 nDCG$'$ to the baseline (0.604 to 0.715) but only 0.019 to generalized 
+tree pairs (0.729 to 0.748); with the pretrained GNN, the additions are 0.098 and 0.012. Every 
+relational representation still improves the fusion significantly over the baseline fusion 
+(by 0.019 to 0.036), but not in proportion to its gain alone. 
+
+\paragraph{Genearlization is absorbed by the GNN.} Generalized copies help every tree alone, yet 
+each generalized run fuses slightly \emph{worse} than its exact counterpart: 0.737 to 0.734 for SLT pairs, 
+0.741 to 0.737 for OPT pairs, and 0.751 to 0.748 for tree pairs. At the same time, the overlap 
+between the relevant formulas found by the sparse run and the GNN rises in every case (0.407 to 0.453, 0.442 to 0.490, and 0.438 to 0.501): 
+generalized terms make BM25 find the formulas the GNN already finds. The same happens with the pretrained 
+GNN (oerlap 0.379 to 0.424, 0.431 to 0.478, and 0.420 to 0.479) and on dev, where generalization adds 0.027 (SLT) 
+and 0.018 (OPT) nDCG$'$ alone but only 0.001 and 0.005 in fusion. Because the pretrained GNN never saw a relevance 
+judgment, this invariance must come from pretraining, whose augmentations rename variables. As a consequence, 
+the dev-selected hybrid (0.748) is marginally below exact tree pairs fused with the GNN (0.751) on test. 
+
+\subsection{RQ3: Surrounding Text}
+\label{sec: text}
+
+\input{tables/text.tex} 
+
+Lexical text adds nothing robust (Table~\ref{tab:text}). Ranked on its own, it retrieves formulas 
+that were almost never judged (J@10 of 0.01--0.02 on dev), and equal-weight fusion lowers nDCG$'$ 
+by 0.027 to 0.035 while halving the judged share of the top 10. When its weight is tuned, every fold 
+selects a weight of zero. Restricted to reordering the formula run's candidates, it gains 0.008 in-sample, 
+but loses 0.003 under cross-validation, with fold weights ranging from 0.15 to 0.85. We therefore did not 
+run it on test. 
+
+Dense text carries more signal: reordering the canddiates by text alone reaches 0.630 nDCG$'$ on dev, 
+against 0.600 for lexical text, and its cross-validated gain is small but positive ($+0.005$), with 
+stable fold weights. On test, it improves the best sparse run significantly ($+0.014$ nDCG$'$, $p = 0.005$; $+0.020$ MAP$'$, $p = 0.010$), 
+but not the hybrid ($+0.007$, $p = 0.31$). Even though reordering adds no formulas, J@10 drops significantly 
+(by 0.067 and 0.082): text promotes formulas from deeper in the base ranking that the pooled systems rarely 
+ranked high. Counting unjudged formulas as non-relevant, the gain for the sparse run shrinks to $+0.005$ nDCG and its 
+P@10 falls by 0.026, and the hybrid loses 0.019 nDCG. With dense text, nDCG$'$@10 reaches 0.722 (sparse) 
+and 0.730 (hybrid), close to the 0.734 reported for SSEmb~\cite{li2026ssemb}, which also combines 
+structure and text.
+
 \section{Discussion}
 \label{sec:discussion}
 
