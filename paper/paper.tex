@@ -18,18 +18,109 @@
 \email{nathaniel.serrano@maine.edu}
 
 \begin{abstract}
-
+Formula retrieval systems increasingly rely on neural embeddings, on the assumption that traditional sparse retrieval cannot capture the structure of mathematical notation. 
+We test how far traditional retrieval can go when only its preprocessing and representation are improved. On ARQMath Task~2, we compare thirteen BM25 and TF-IDF representations 
+built from \LaTeX{}, symbol layout trees, and operator trees, with and without relational and generalized terms, against a graph neural network that encodes both trees, pretrained 
+and fine-tuned. We also study rank fusion of the two and the effect of surrounding text. All choices are made on ARQMath-2 and evaluated once on ARQMath-3. Relational terms from 
+both trees, with generalized copies, raise BM25 from 0.604 to 0.729 nDCG$'$, significantly above the fine-tuned network on nDCG$'$ and above the best automatic ARQMath-3 run. The 
+network remains better in the top ten results, while BM25 finds more relvant formulas deeper in the ranking. Better sparse representations also improve the hybrid, by 0.033 nDCG$'$ 
+and 0.036 MAP$'$, but the network adds less as BM25 improves, and generalized terms duplicate what it already captures. Surrounding text gives no gain that is robust to unjudged formulas.
 \end{abstract}
 
-\keywords{}
+\keywords{math information retrieval, formula retrieval, BM25, formula representation, graph neural netowrks, rank fusion, ARQMath}
 
 \maketitle
 
 \section{Introduction}
 \label{sec:intro}
 
+Mathematical questions are hard to search with words alone. A student asking about $\int_0^\infty e^{-x^2}\,dx$ on a question-and-answer 
+site may not know that it is called the Gaussian integral, but the formula itself is a precise query. Formula retrieval systems take a 
+query formula and rank the formulas in a collection by how useful they would be to the person asking: exact matches, but also formulas that share 
+a key subexpression, or that state the same result in different notation. In the ARQMath benchmark~\cite{mansouri2022arqmath3}, this means 
+ranking 8.4 million formulas from Math Stack Exchange for each query. 
+
+Three properties make formulas different from text. First, structure carries meaning: $a/(b+c)$ and $a/b+c$ contain the same symbols in the 
+same order, but they are different expressions. Second, notation is arbitrary: for most purposes, $x^2-y$ and $a^2-b$ are the same formula. 
+Third, relevance is often partial: a formula that contains the query as one of its parts can answer the question. A bag of symbols, the representation 
+a text search engine would build from a formula, handles none of these. 
+
+Recent work therefore turns to neural formula embeddings, in particular graph neural networks trained contrastively over formula trees~\cite{wang2024gcl,amador2025contrastive,li2026ssemb}. 
+These models are usually compared with structural systems as a whole, or with BM25 over symbols. Strong sparse systems exist~\cite{ng2021dowsing,zhong2021anserini}, 
+but each combines a particular representation with its own ranking function, parameters, and reranking stages, so it is not clear how much of their 
+effectiveness comes from the representation itself. Two questions are therefore open: how strong traditional sparse retrieval can become when only its 
+preprocessing and representation are improved, and which advantages of neural models remain against such a baseline. 
+
+We study both questions on ARQMath Task~2, formula retrieval. We build thirteen sparse representations from four sources (\LaTeX{} text, \LaTeX{} tokens, symbol 
+layout trees, and operator trees), with and without relational and generalized terms, and rank each with BM25 and TF-IDF in a single framework. We compare 
+the best of them with a graph neural network that encodes both trees, in two versions: pretrained without relevance judgments, and fine-tuned on them. We then 
+fuse the two kinds of system, measure how complementary they are, and test whether the text around a formula adds to either. All configurations are selected on 
+ARQMath-2 and evaluated once on ARQMath-3. We ask three research questions: 
+
+\begin{description}
+  \item[RQ1] How much do preprocessing and representation (tokenization, the choice of tree, relational, and generalization) improve BM25 and TF-IDF for formula retrieval? 
+  \item[RQ2] How does the best sparse system compare with neural baselines, and on which queries and at which rank depths does each succeed or fail? 
+  \item[RQ3] Do improvements to sparse retrieval still matter when it is fused with a neural model, and does surrounding text add to either?  
+\end{description}
+
+We find that representaiton matters more than the choice between traditional and neural retrieval. BM25 over relation terms from both trees, with generalized copies, improves on 
+a symbol-bag baseline by 0.125 nDCG$'$ (0.604 to 0.729) and is significantly better than the fine-tuned GNN on nDCG$'$. The GNN keeps an advantage at the top 
+of the ranking, and fusion still helps, but less as the sparse system improves. Our contributions are: 
+
+\begin{itemize}
+  \item A controlled comparison of sparse formula representations under fixed ranking functions, showing that relational terms give the largest gains, that the two trees are complementary, and that the best configuration is significantly better than the best automatic ARQMath-3 run on nDCG$'$ and MAP$'$. 
+  \item A head-to-head comparison with pretrained and fine-tuned GNNs that shows a division of labor: BM25 is ahead deeper in the ranking, the GNN in the top ten, and BM25's advantage holds regardless of formula size, number of variables, or nesting depth. 
+  \item An analysis of fusion with complementarity measures, which shows that generalzied terms make BM25 retrieve what the GNN already retrieves. Because this happens with the pretrained GNN as well, the overlap comes from its pretraining, not from supervision. 
+  \item A study of lexical and dense surrounding text showing that, with judgment pools built from formula retrieval systems, the effect of text on formula retrieval cannot yet be measured reliably.
+\end{itemize} 
+
+\noindent Our code, configurations, and a script that reproduces every experiment are publicly available~\cite{formulasearch}.
+
 \section{Related Work}
 \label{sec:related-work}
+
+\paragraph{Formula retrieval and ARQMath.} Formula retrieval differs from text retrieval because a formula is a two-dimensional 
+structure. Zanibbi and Blostein~\cite{zanibbi2012recognition} distinguish two views of that structure: the symbol layout tree, 
+which records how a formula is written, and the operator tree, which records what it computes. Most systems since then index one 
+or both. The ARQMath labs~\cite{zanibbi2020arqmath,mansouri2021arqmath2,mansouri2022arqmath3,zanibbi2020arqmathforum} provide the 
+first large benchmark for formula retrieval in context: formulas from Math Stack Exchange, with queries taken from real questions and 
+graded relevance judgments. Zanibbi, Mansouri, and Agarwal~\cite{zanibbi2025mathir} survey the systems and evaluation practices that 
+came out of it. We use the three ARQMath editions as training, development, and test sets, with the official Task~2 protocol. 
+
+\paragraph{Sparse and structural formula search.} The Tangent systems introduced symbol-pair retrieval: Stalnaker and Zanibbi~\cite{stalnaker2015pairs} index 
+(paraent, child, relation) pairs from layout trees, Tangent-3~\cite{zanibbi2016multistage} retrieves candidates by symbol pairs and re-ranks 
+them by structural alignment, and Tangent-S~\cite{davila2017layout} adds operator trees and combines the scores of the two views; 
+Tangent-S serves as the ARQMath Task~2 baseline. Tangent-L~\cite{fraser2018tangentl} showed that layout-tree features can be indexed as 
+terms and ranked with BM25, and its ARQMath successor, MathDowsers~\cite{ng2021dowsing,kane2022dowsing}, added terms for repeated symbols 
+and optional normalizations, such as commutattivity; its BM25+ run was the best automatic Task~2 run of ARQMath-2. It uses layout 
+trees only. Approach0~\cite{zhong2019leafroot,zhong2020accelerating} indexes leaf-root paths of operator trees and re-ranks them by the 
+largest common subtrees; its ARQMath-2 system also ranks the same path tokens with BM25 and interpolates the two scores~\cite{mansouri2021ltr}. 
+Each of these systems differs from the others in many ways at once, including the representation, the ranking function, the reranking stage, and the parameters. 
+We instead hold the ranking function fixed and vary only the representation, compare layout, operator, and combined terms in the same index, 
+and add generalized terms to a bag-of-terms index rather than to a reranker. 
+
+\paragraph{Learned formula representations.} Tangent-CFT~\cite{mansouri2019tangentcft} embeds tuples from both trees with fastText; its successor, TangentCFT2ED~\cite{mansouri2022dprl}, fuses 
+four Tangent-CFT representations by reciprocal rank and re-ranks them by tree edit distance, and was the best automatic ARQMath-3 Task~2 run. Graph neural networks 
+have been applied to Presentation MathML~\cite{pfahler2020semantic} and to operator trees~\cite{song2021graph}, alongside tree encoder--decoders~\cite{wang2021forte} 
+and transformers pretrained on formulas~\cite{peng2021mathbert,wang2023contrastive}. Most recent work trains graph encoders contrastively without 
+relevance judgments. Wang and Chen~\cite{wang2024gcl} compare graph contrastive methods on one tree at a time, and Ku and Chen~\cite{ku2026structure} replace generic graph 
+augmentations with variable and number substitution, which preserve a formula's structure. Amador and Zanibbi~\cite{amador2025contrastive} train separate encoders for 
+the two trees with a node-level contrastive loss and retrieve by late interaction over node vectors, in the style of ColBERT~\cite{khattab2020colbert}. SSEmb~\cite{li2026ssemb} 
+combines contrastive embeddings of operator graphs with sentence embeddings of the surrounding text. Our neural baseline belongs to this family: it encodes both trees 
+in one vector, is pretrained with renaming and number substitution, and is fine-tuned on ARQMath relevance judgments. Our aim is not a new neural model but a strong and representative 
+one to compare sparse retrieval against. 
+
+\paragraph{Hybrid systems and context.} The strongest ARQMath systems combine several rankings. The best ARQMath-3 run fuses Approach0's structure search with a ColBERT model 
+applied to the query formula~\cite{zhong2022arqmath3}, and dense retrievers have been shown to complement structure search more generally~\cite{zhong2022dense}. Reciprocal rank 
+fusion~\cite{cormack2009rrf} is a common way to combine such rankings without training. Text has had mixed results in Task~2: Approach0's fusion with ColBERT over the question 
+text scored below structure search alone~\cite{zhong2022arqmath3}, whereas SSEmb reports a large gain from adding text to its structural embeddings~\cite{li2026ssemb}. Previous 
+work asks how much a neural model adds to structure search. We also ask the reverse question: whether improvements to the sparse side still matter once a neural model is part of the 
+system, and how the overlap between the two explains the answer. 
+
+\paragraph{Evaluation with incomplete judgments.} Systems that did not contribute to a pool are evaluated against judgments that favor the systems that did~\cite{zobel1998reliable,buckley2007bias}. 
+ARQMath therefore reports prime measures, which remove unjudged results before scoring and are more robust to incomplete judgments than counting them as non-relvant~\cite{sakai2007bpref,sakai2008incomplete}, 
+while bpref~\cite{buckley2004bpref} ignores unjudged results by design. For significance testing, we follow Smucker et al.~\cite{smucker2007significance}, who recommend the paired randomization test. 
+Because our runs were not pooled, we report the judged share of the top ten and bound the results with standard measures, so that a reader can see how much depends on unjudged formulas.
 
 \section{Methodology}
 \label{sec:method}
@@ -212,9 +303,9 @@ on both dev (0.510 vs.\ 0.514, $p = 0.85$) and test (0.623 vs.\ 0.604, $p = 0.29
 
 \paragraph{Relational terms give the largest gains.} Indexing edges instead of symbols 
 improves nDCG$'$ by 0.051 (SLT pairs), 0.090 (OPT pairs), and 0.084 (OPT paths), all 
-significant, with significant gains in MAP$'$ and P$'$@10 as well. Longer paths do not 
-help: OPT paths have five times the vocabulary of OPT pairs (4.0M vs.\ 0.8M terms) but 
-no better effectiveness (0.689 vs.\ 0.694). 
+significant, with significant gains in MAP$'$ and P$'$@10 as well.
+Longer paths add little: a path of three edges mostly repeats what its pairs already record, adding
+only how they connect, while the vocabulary grows from 0.8 to 4.0 million terms.
 
 \paragraph{The two trees are complementary.} SLT pairs and OPT pairs reach 0.655 and 
 0.694 alone, but 0.706 in one bag (tree pairs), which improves on the baseline on 62 
@@ -263,12 +354,14 @@ fine-tuned GNN leads at rank 10 (nDCG@10 0.740 vs.\ 0.700) and BM25 leads at ran
 (nDCG@100 0.733 vs.\ 0.664; P@100 0.287 vs.\ 0.243). The rank-100 advantage holds 
 when unjudged formulas count as non-relevant, but the top-10 advantage reverses: BM25 
 then leads at rank 10 as well (P@10 0.512 vs.\ 0.482), because a larger share of the 
-GNN's top 10 was never judged (J@10 0.62 vs.\ 0.76). The true P@10 of the GNN therefore 
-lies between 0.48 and 0.68 and that of BM25 between 0.51 and 0.63, so the top-10 comparison 
-is inconclusive, while BM25's advantage deeper in the ranking is robust. The pretrained 
-GNN shows the same pattern. 
+GNN's top 10 was never judged (J@10 0.62 vs.\ 0.76). Counting unjudged formulas as non-relevant gives a lower bound on P@10 (0.48 for the GNN, 0.51 for
+BM25), and counting them as relevant an upper bound (0.87 and 0.76); the prime values (0.68 and 0.63)
+are estimates between the two. The top-10 comparison is therefore inconclusive, while BM25's advantage
+deeper in the ranking holds under both prime and standard measures.
 
 \input{tables/failures.tex} 
+
+\input{tables/example.tex}
 
 \paragraph{Where each system succeeds.} Table~\ref{tab:failures} splits the test topics 
 by properties of the query formula. BM25's nDCG$'$ advantage is positive in all twelve 
@@ -279,10 +372,14 @@ a topic has few relevant formulas, the two systems tie on nDCG$'$ and the GNN ha
 (0.458 vs.\ 0.346). Individual topics show where the designs differ. For a deeply nested 
 radical expression (dev topic B.211, OPT depth 17), BM25 reaches 0.409 nDCG$'$ and the GNN 
 0.000; long formulas with distinctive subexpressions (e.g., B.342, $+0.398$) also favor BM25. 
-The GNN wins where the notation is generic and the meaning matters, such as $(a+b, a-b) = 1$ 
-written for a greatest common divisor (B.347, $-0.232$) or $f(f(z)) = \sin z$ (dev B.245, $-0.335$). 
-Extreme differences come mostly from topics with few relevant formulas, so we treat them as 
-illustrations only. 
+Table~\ref{tab:example} shows two test topics, chosen to illustrate each pattern. For B.342, a long density function, BM25's top results each share 
+one subexpression of the query, such as $1-e^{-x/10}$, and are judged relevant; the GNN ranks these formulas below 1{,}000 and instead returns whole 
+formulas of a similar shape, most of which were never judged. BM25 leads by 0.399 nDCG$'$, yet under prime measures both systems have a P$'$@10 of 0.80, 
+because the unjudged formulas in the GNN's top ten are skipped. For B.347, $(a+b,a-b)=1$, the GNN's top six results are all the same statement with its 
+variables renamed or reordered, and all are relevant. BM25 ranks every one of them below 1{,}000: they share only generalized and very common terms with the query, which 
+carry little weight, while formulas with the same variable names but a different right-hand side, such as $(a+b,a-b)=4$, match many exact terms. BM25 still finds 
+the statemetn with an explicit $\gcd$ (ranks 28 to 66), which the GNN ranks much lower. Extreme differences come mostly from single topics, so we treat these 
+as illustrations not evidence.
 
 \subsection{RQ3: Fusion with the Neural Model} 
 \label{sec:rq3}
@@ -392,7 +489,7 @@ useful as a component: fusion is still significantly better than either system a
 
 \paragraph{Limitations.} First, our runs were not part of the ARQMath pools. Their top tens are 76--80\% judged, against 98--100\% 
 for the published runs, so comparisons with published systems carry more uncertainty than the significance tests suggest; we addressed 
-this with prime measures, standard-measure bounds, and bpref, but only new judgments would remove it. Second, we did not tune Bm25, 
+this with prime measures, standard-measure bounds, and bpref, but only new judgments would remove it. Second, we did not tune BM25, 
 so the sparse results are, if anything, an underestimate. Third, we selected among thirteen representations on 58 dev topics; the 
 test split was used once, but the dev numbers are optimistic. Fourth, we compare against one neural architecture, trained once per stage, 
 with no cross-encoder or large language model baselines. Fifth, our text experiments use one context window and one sentence encoder, and text 
@@ -400,7 +497,29 @@ only reorders formula candidates. Finally, we study formula retrieval only; whet
 (ARQMath Task~1) is left open.
 
 \section{Conclusion}
-\label{sec:conclusion}
+\label{sec:conclusion} 
+
+We asked how far traditional retrieval can go for math formula search when only its preprocessing and representation are improved, and how it then compares with, 
+a neural model. 
+
+For RQ1, representation is the main lever. Treating \LaTeX{} as text fails, symbol tokes from any source alike, and relational terms that record the edges of the layout 
+and operator trees give the largest gains. Combining both trees and adding generalized terms raises BM25 from 0.604 to 0.729 nDCG$'$ on the ARQMath-3 test topics, without 
+tuning BM25 and without training data. BM25 outperforms TF-IDF throughout. 
+
+For RQ2, the best sparse system is significantly better than both the pretrained and the fine-tuned GNN on nDCG$'$, and significantly better than the best automatic ARQMath-3 
+run on nDCG$'$ and MAP$'$. The two kinds of system divide the work: the fine-tuned GNN is better in the top ten under prime measures, while BM25 finds more relevant formulas deeper 
+in the ranking, and its advantage does not depend on the size, number of variables, or depth of the query formula. 
+
+For RQ3, better sparse representations still improve the hybrid: fusing the best sparse run with the fine-tuned GNN reaches 0.748 nDCG$'$ and 0.553 MAP$'$, significantly 
+better than fusing the symbol-bag baseline with the same GNN. But the GNN adds less as BM25 improves, and generalized terms add nothing in fusion, because they make BM25 retrieve the 
+formulas the GNN already finds. Surrounding text gives no gain that is robust to unjudged formulas: lexical text does not help, and the small gain from dense text largely 
+disappears when unjudged formluas count as non-relevant. 
+
+These results suggest that neural formula retrieval should be compared against a structural sparse baseline, and that a sparse component should be chosen for what it adds to 
+a neural model, not only for how well it does alone. Several directions follow. Tuning BM25 for each representation, or learning term weights over tree terms, may raise the sparse results 
+further. Fusion weighted by rank or by complementarity could keep the GNN's top ten precision, which equal-weight fusion loses. Judging the formulas that our runs and text-based runs 
+retrieve, but the original pools missed, would settle the questions that incomplete judgments leave open, in particular the value of surrounding text. Finally, the same representations 
+could be applied to answer retrieval, where formulas appear inside full posts.
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{references}
