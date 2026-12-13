@@ -1,0 +1,21 @@
+% Table (Discussion): cost of the two systems as implemented.
+% Source: logs/paper/cost.txt and logs/paper/cost_gnn.txt on Ant (2026-12-12); see docs/results_log.md.
+\begin{table}[t]
+\caption{Cost of the best BM25 run and the fine-tuned GNN as we implemented them. Query times are the median
+and 95th percentile over the 100 ARQMath-3 topics (warm caches), including parsing the query formula. The GNN's
+build time is corpus encoding only; it excludes training and building the formula graphs.}
+\label{tab:cost}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & BM25 (gen.\ tree pairs) & Fine-tuned GNN \\
+\midrule
+Hardware      & CPU                & 1 GPU (RTX A5000) \\
+Training data & none               & relevance judgments \\
+Build         & 10.8 min (12 workers) & 4.9 min (encoding) \\
+Size          & 2.2\,GB index      & 4.3\,GB embeddings \\
+Query time    & 351 / 497 ms (1 thread) & 18 / 18 ms \\
+\bottomrule
+\end{tabular}
+\end{table}

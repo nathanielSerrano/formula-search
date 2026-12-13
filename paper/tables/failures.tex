@@ -2,7 +2,7 @@
 % Source: docs/results_log.md ("Per-topic failure analysis", A = bm25_tree_pairs_unified vs B = fine-tuned GNN).
 \providecommand{\sig}{\textsuperscript{*}}
 \begin{table}[t]
-\caption{Best BM25 minus the fine-tuned GNN, by property of the query formula (test, topics split at the tertiles of each property).
+\caption{Best BM25 minus the fine-tuned GNN, by property of the query formula (test, topics split into three groups at the tertiles of each property; Range gives each group's values).
 Size: SLT nodes; variables: distinct single-letter variables; depth: OPT depth; relevant: relevant formulas
 in the judgments. W/L on nDCG$'$. \sig\,$p<0.05$.}
 \label{tab:failures}
@@ -10,7 +10,7 @@ in the judgments. W/L on nDCG$'$. \sig\,$p<0.05$.}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llrlrl@{}}
 \toprule
-Property & Third & $n$ & $\Delta$nDCG$'$ & W/L & $\Delta$P$'$@10 \\
+Property & Range & $n$ & $\Delta$nDCG$'$ & W/L & $\Delta$P$'$@10 \\
 \midrule
 All       & --        & 76 & $+$0.069\sig & 54/21 & $-$0.050\sig \\
 \midrule
