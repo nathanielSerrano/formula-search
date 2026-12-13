@@ -8,8 +8,8 @@ queries and relevance judgments are used throughout.
 
 The project studies how far **traditional retrieval (BM25 / TF-IDF)** can go with better formula
 preprocessing and representation: LaTeX text, LaTeX tokens, symbols and symbol relations from the formula's
-layout and operator trees, generalised variables and numbers, and surrounding text. A dual-branch graph
-neural network over the same trees (MathGRAFT) serves as the neural baseline, alone and fused with each
+layout and operator trees, generalized variables and numbers, and surrounding text. A dual-branch graph
+neural network (GNN) over the same trees serves as the neural baseline, alone and fused with each
 sparse run. Every choice is made on ARQMath-2 (dev); ARQMath-3 (test) is evaluated once at the end.
 
 **Headline (ARQMath-3, 76 topics):**
@@ -18,11 +18,17 @@ sparse run. Every choice is made on ARQMath-2 (dev); ARQMath-3 (test) is evaluat
 |---|---|---|---|
 | BM25, SLT symbols (baseline) | 0.604 | 0.396 | 0.579 |
 | Fine-tuned GNN | 0.661 | 0.503 | 0.680 |
-| BM25, SLT + OPT pairs + generalised copies | 0.729 | 0.523 | 0.630 |
+| BM25, SLT + OPT pairs + generalized copies | 0.729 | 0.523 | 0.630 |
 | … + GNN (reciprocal rank fusion) | 0.748 | 0.553 | 0.653 |
 
-Full results, significance tests and caveats are in [`docs/results_log.md`](docs/results_log.md); data
+Full results, significance tests, and caveats are in [`docs/results_log.md`](docs/results_log.md); data
 details are in [`docs/DATA_ACQUISITION.md`](docs/DATA_ACQUISITION.md).
+
+## Paper
+
+The paper, *How Far Can BM25 Go? Structural Representations for Math Formula Retrieval*, is in
+[`paper/`](paper/): `paper.tex`, with its tables in `paper/tables/` and the system figure in
+`paper/figures/`. Build it with `cd paper && latexmk -pdf paper.tex`.
 
 ## Setup
 

@@ -52,11 +52,6 @@ BASELINE_NAME = "bm25_slt_symbols"
 MODELS = ("bm25", "tfidf")
 
 
-def tokens(slt: Optional[str], latex: str = "") -> List[str]:
-    """Terms of the original baseline (SLT symbols + bigrams); used by src.rerank.build."""
-    return slt_symbol_terms(slt, latex)
-
-
 def index_name(model: str, scheme: str, levels: Sequence[str] = ("exact",)) -> str:
     return "_".join([model, scheme] + [l for l in levels if l != "exact"])
 

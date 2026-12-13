@@ -4,7 +4,7 @@ MAP and P at cutoffs 5, 10, 100 and 1000, each computed two ways:
 
   prime      unjudged visual ids removed first (the ARQMath protocol: comparable with
              the official numbers, and fair to runs that were not in the pools)
-  standard   unjudged visual ids count as non-relevant (penalises runs that were not
+  standard   unjudged visual ids count as non-relevant (penalizes runs that were not
              pooled, so not comparable between pooled and post-hoc runs)
 
 nDCG uses graded relevance; MAP, P and bpref count grades 2–3 as relevant, like the
@@ -16,8 +16,8 @@ results, prime nDCG@1000, MAP@1000 and P@10 equal the official nDCG′, MAP′ a
 
 Usage
 -----
-    python -m src.eval.extra_metrics runs/reranked_final_test.tsv --split test
-    python -m src.eval.extra_metrics runs/bm25_test.tsv runs/reranked_final_test.tsv --split test
+    python -m src.eval.extra_metrics runs/rrf_final_test.tsv --split test
+    python -m src.eval.extra_metrics runs/bm25_test.tsv runs/rrf_final_test.tsv --split test
 """
 
 from __future__ import annotations

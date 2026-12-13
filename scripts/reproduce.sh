@@ -7,7 +7,7 @@
 # models on ARQMath-1 + 2 with those choices, evaluate ARQMath-3 once.
 #
 # Two parts share the data stages:
-#   neural system   the GNN encoder (MathGRAFT), its fusion with BM25 and the structural reranker
+#   neural baseline the GNN encoder (pretrained, then fine-tuned) and its fusion with BM25
 #   sparse study    BM25 / TF-IDF over formula term schemes and surrounding text, each alone and fused
 #                   with the GNN (the traditional-IR study; src.baselines.terms / bm25 / text)
 #
@@ -24,22 +24,20 @@
 #   graphs       graph vocabularies, then the pretraining graph store
 #   pretrain     contrastive pretraining (configs/pretrain_selected.yaml); best.pt by quick dev
 #   finetune     fine-tuning on ARQMath-1 (configs/finetune.yaml); best.pt by quick dev MAP′
-#   dev          dev runs: GNN, RRF, reranker features, reranker selected on ARQMath-2 (+ 5-fold CV)
+#   dev          dev runs: fine-tuned GNN, and its RRF fusion with the BM25 baseline
 #   sparse_dev   sparse study on dev: vs the GNNs, fusion with both GNNs, complementarity,
 #                BM25 text fusion (equal RRF, tuned weight with CV, reordering only), dense text
 #                (sentence transformer) reordering with CV, failure analysis
-#   final        final models on ARQMath-1 + 2: fine-tuning stopped at the dev-selected step,
-#                reranker trained with the dev-selected C / depth / α
-#   test         ARQMath-3, once: BM25, GNN, RRF, rerank, comparison, official cross-check  (--test)
+#   final        final GNN on ARQMath-1 + 2: fine-tuning stopped at the dev-selected step
+#   test         ARQMath-3, once: BM25, GNN, RRF, comparison, official cross-check  (--test)
 #   published    score the 20 published ARQMath-3 runs (validation of the evaluation)    (--test)
 #   sparse_test  sparse study on ARQMath-3: every variant alone and fused with both GNNs (the
 #                pretrained one is run on test here), the dev-selected hybrid, head-to-head with
 #                published runs, dense text with the dev-tuned weights, extra measures, failure
 #                analysis (--test)
 #
-# Settings carried from dev to the final models are read from the dev outputs, not hard-coded:
-# the fine-tuning step from checkpoints/finetune_pa05/best_ft_pa05.pt and the reranker setting from
-# data/processed/rerank/model_base.json. (Our run: step 250; C = 0.1, depth 300, α = 1.0.) The sparse
+# The fine-tuning step carried from dev to the final model is read from the dev checkpoint,
+# checkpoints/finetune_pa05/best_ft_pa05.pt, not hard-coded (our run: step 250). The sparse
 # configuration carried to test, BEST_SPARSE below, and the dense-text weights, DENSE_WEIGHTS_*, were
 # chosen on dev (docs/results_log.md).
 #
@@ -197,7 +195,7 @@ stage_pretrain() {
 }
 
 stage_finetune() {
-  # configs/finetune.yaml initialises from checkpoints/pretrain_rename04/best_rename04.pt
+  # configs/finetune.yaml initializes from checkpoints/pretrain_rename04/best_rename04.pt
   run "$PY" -m src.finetune.train --config configs/finetune.yaml --out-dir checkpoints/finetune_pa05
   run cp checkpoints/finetune_pa05/best.pt checkpoints/finetune_pa05/best_ft_pa05.pt
 }
@@ -206,14 +204,7 @@ stage_dev() {
   run "$PY" -m src.model.retrieve --checkpoint checkpoints/finetune_pa05/best_ft_pa05.pt --split dev
   run "$PY" -m src.eval.fuse runs/bm25_dev.tsv runs/gnn_best_ft_pa05_dev.tsv --method rrf --run-id rrf_ft_pa05 \
       --out runs/rrf_ft_pa05_dev.tsv
-  run "$PY" -m src.rerank.build --split train --judged --qrels all --name train_judged
-  run "$PY" -m src.rerank.build --split dev --run runs/rrf_ft_pa05_dev.tsv --depth 500 --name dev_rrf_ft
-  run "$PY" -m src.rerank.train --train data/processed/rerank/train_judged.npz \
-      --dev data/processed/rerank/dev_rrf_ft.npz --dev-run runs/rrf_ft_pa05_dev.tsv --split dev --features base \
-      --model-out data/processed/rerank/model_base.json --out runs/reranked_base_dev.tsv \
-      --cv 5 --cv-out runs/reranked_base_cv_dev.tsv
-  run "$PY" -m src.eval.compare runs/bm25_dev.tsv runs/gnn_best_ft_pa05_dev.tsv runs/rrf_ft_pa05_dev.tsv \
-      runs/reranked_base_cv_dev.tsv --split dev
+  run "$PY" -m src.eval.compare runs/bm25_dev.tsv runs/gnn_best_ft_pa05_dev.tsv runs/rrf_ft_pa05_dev.tsv --split dev
 }
 
 stage_sparse_dev() {
@@ -225,7 +216,7 @@ stage_sparse_dev() {
   # The pretrained (unsupervised) GNN as a second neural baseline
   run "$PY" -m src.model.retrieve --checkpoint checkpoints/pretrain_rename04/best_rename04.pt --split dev
 
-  # RQ1/RQ2: the best sparse runs against the fine-tuned GNN alone; generalisation on both trees
+  # RQ1/RQ2: the best sparse runs against the fine-tuned GNN alone; generalization on both trees
   run "$PY" -m src.eval.compare runs/gnn_best_ft_pa05_dev.tsv "$best" runs/bm25_tree_pairs_dev.tsv \
       runs/bm25_slt_pairs_unified_dev.tsv runs/bm25_dev.tsv --split dev
   run "$PY" -m src.eval.compare runs/bm25_tree_pairs_dev.tsv "$best" --split dev
@@ -277,36 +268,24 @@ stage_sparse_dev() {
 }
 
 stage_final() {
-  local step settings
+  local step
   step=$(value_or "<STEP>" "$PY" -c "import torch; print(torch.load('checkpoints/finetune_pa05/best_ft_pa05.pt', map_location='cpu')['step'])" 2>/dev/null)
   if [[ "$DRY" -eq 0 && "$step" -le 0 ]]; then
     echo "dev selected fine-tuning step $step (the pretrained model itself); nothing to retrain" >&2; exit 1
   fi
-  settings=$(value_or "<C> <DEPTH> <ALPHA>" "$PY" -c "import json; s = json.load(open('data/processed/rerank/model_base.json'))['settings']; print(s['C'], s['depth'], s['alpha'])")
-  echo "dev-selected settings: fine-tuning step $step; reranker C, depth, alpha = $settings"
+  echo "dev-selected fine-tuning step: $step"
   run "$PY" -m src.finetune.train --config configs/finetune.yaml --split train+dev --no-quick-dev \
       --stop-at "$step" --out-dir checkpoints/finetune_final
-  run "$PY" -m src.rerank.build --split train+dev --judged --qrels all --name train_dev_judged
-  # shellcheck disable=SC2086  # settings is three words on purpose
-  run "$PY" -m src.rerank.train --train data/processed/rerank/train_dev_judged.npz --features base \
-      --fixed $settings --model-out data/processed/rerank/model_final.json
 }
 
 stage_test() {
-  local depth
-  depth=$(value_or "<DEPTH>" "$PY" -c "import json; print(json.load(open('data/processed/rerank/model_final.json'))['settings']['depth'])")
   run "$PY" -m src.baselines.bm25 search --split test
   run "$PY" -m src.model.retrieve --checkpoint checkpoints/finetune_final/final.pt --split test --run-id gnn_ft_final
   run "$PY" -m src.eval.fuse runs/bm25_test.tsv runs/gnn_ft_final_test.tsv --method rrf --run-id rrf_final \
       --out runs/rrf_final_test.tsv
-  run "$PY" -m src.rerank.build --split test --run runs/rrf_final_test.tsv --depth "$depth" --name test_rrf_final
-  run "$PY" -m src.rerank.train --apply data/processed/rerank/model_final.json \
-      --dev data/processed/rerank/test_rrf_final.npz --dev-run runs/rrf_final_test.tsv \
-      --out runs/reranked_final_test.tsv
-  run "$PY" -m src.eval.compare runs/bm25_test.tsv runs/gnn_ft_final_test.tsv runs/rrf_final_test.tsv \
-      runs/reranked_final_test.tsv --split test
-  run "$PY" -m src.eval.extra_metrics runs/bm25_test.tsv runs/rrf_final_test.tsv runs/reranked_final_test.tsv --split test
-  run "$PY" -m src.eval.evaluate runs/reranked_final_test.tsv --split test --official --trec-eval "$TREC_EVAL"
+  run "$PY" -m src.eval.compare runs/bm25_test.tsv runs/gnn_ft_final_test.tsv runs/rrf_final_test.tsv --split test
+  run "$PY" -m src.eval.extra_metrics runs/bm25_test.tsv runs/rrf_final_test.tsv --split test
+  run "$PY" -m src.eval.evaluate runs/rrf_final_test.tsv --split test --official --trec-eval "$TREC_EVAL"
 }
 
 stage_published() {
