@@ -365,7 +365,9 @@ nothing to formula retrieval here (see pool-bias caveat: text runs' judged@10 �
 4. With the strongest sparse run, the GNN adds little: 0.648 → 0.653 nDCG′ (+0.005), 0.405 → 0.422 MAP′,
    0.510 → 0.538 P′@10. With the naive baseline, fusion added +0.085 nDCG′. Complementarity shrinks as the sparse
    representation captures structure and generalisation; what remains is mostly at the top (P′@10).
-   (Significance of fused vs alone for tree_pairs_unified not yet tested.)
+   (Significance of fused vs alone for tree_pairs_unified not tested on dev. On test, with the final fine-tuned
+   GNN, the hybrid is significantly above tree_pairs_unified alone: +0.019 nDCG′ p = 0.001, +0.030 MAP′ p < 0.001;
+   see "Head-to-head on test" below.)
 
 ### Text as reordering only (fuse.py --restrict: keep only the base run's formulas), dev
 
@@ -520,8 +522,9 @@ Readings:
 1. Crossover between ranks 10 and 100: the GNN leads at 5–10 (prime), BM25 + tree_pairs_unified leads at 100
    (nDCG′@100 0.733 vs 0.664; P′@100 0.287 vs 0.243). bpref level (0.506 vs 0.502).
 2. The GNN's top-10 lead is not robust to unjudged handling: under standard measures BM25 leads (P@10 0.512 vs
-   0.482; nDCG@10 0.588 vs 0.552). GNN judged@10 0.62 vs BM25 0.76. Bounds: GNN P@10 ∈ [0.48, 0.68], BM25 ∈
-   [0.51, 0.63], so top-10 comparison inconclusive. BM25's rank-100 advantage holds under both (standard
+   0.482; nDCG@10 0.588 vs 0.552). GNN judged@10 0.62 vs BM25 0.76. Bounds (corrected 2026-12-12): unjudged = non-relevant gives the lower bound,
+   unjudged = relevant the upper bound (standard + share unjudged): GNN P@10 ∈ [0.48, 0.87] (0.4816 + 0.3842), BM25 ∈ [0.51, 0.76] (0.5118 + 0.2434);
+   prime P′@10 (0.68 / 0.63) is an estimate inside them, not a bound. Top-10 comparison inconclusive. BM25's rank-100 advantage holds under both (standard
    nDCG@100 0.498 vs 0.417).
 3. SSEmb + Approach0 (nDCG′@10 0.784) remains above all our systems on nDCG′@10 (GNN 0.740, hybrid 0.716).
 Paper wording: BM25 retrieves more relevant formulas deeper in the ranking under both prime and standard evaluation;
@@ -852,3 +855,61 @@ are already above); their runs were pooled, ours not (judged@10 0.48–0.57), wh
 
 Test, published comparison points: TangentCFT2ED 0.694 / 0.480 / 0.611; approach0 fusion_alpha05 (manual)
 0.720 / 0.568 / 0.688; Amador & Zanibbi (ICTIR 2025) 0.701 / 0.505 / 0.597; SSEmb + Approach0 nDCG′@10 0.784.
+
+---
+
+## Worked example, test (2026-12-12)
+
+Source: `logs/paper/worked_example.txt` on Ant (one-off script; runs/bm25_tree_pairs_unified_test.tsv vs
+runs/gnn_ft_final_test.tsv). Used for paper Table `tab:example` (illustration only, chosen to show each pattern).
+
+| Topic | Query | Rel. | nDCG′ BM25 / GNN | P′@10 BM25 / GNN | J@10 BM25 / GNN | only@100 BM25 / GNN |
+|---|---|---|---|---|---|---|
+| B.342 | f(x_4)=\frac{2}{5}e^{\frac{-x}{10}}(1-e^{\frac{-x}{10}})^3 | 70 | 0.760 / 0.361 | 0.80 / 0.80 | 1.0 / 0.2 | 28 / 3 |
+| B.347 | (a+b,a-b)=1 | 12 | 0.541 / 0.773 | 0.10 / 0.60 | 0.6 / 0.9 | 4 / 4 |
+
+- B.342: BM25 top 3 = 1-e^{-x/10} (2), f_x(x)=\frac15 e^{-x/5} (3), \frac15 e^{-x/5} (3); its ranks 1, 3, 4 (relevant)
+  are > 1000 in the GNN. GNN top 3 = f'(x)=2(x-1)-\frac25 e^{-x^2/10}(2+e^{-x^2/10})x (2), then two unjudged.
+- B.347: GNN ranks 1–6 = the same statement with variables renamed/reordered, grades 3,3,3,2,3,3; ranks 3–6 are
+  > 1000 in BM25. BM25 top 3 = exact match (3), (a+b,a-b)=(a+b-(a-b),a-b)=… (unjudged), (a+b,a-b)=4 (0).
+  BM25 finds gcd forms at 28 / 31 / 66 (GNN 195 / >1000 / 602).
+- Reading: B.342 = partial (subexpression) matches favor BM25, and prime P′@10 hides the GNN's unjudged top 10;
+  B.347 = renaming invariance favors the GNN; generalized terms are too common (low idf) to lift renamed variants.
+
+---
+
+## Cost comparison (2026-12-12)
+
+Sources on Ant: `~/formula-search/logs/paper/cost.txt` (BM25) and `~/formula-search/logs/paper/cost_gnn.txt` (GNN).
+One-off timing scripts; 16-core server (torch reports 8 threads), one NVIDIA RTX A5000. Query times over all 100
+ARQMath-3 topics (load_topics("test")), three passes; pass 3 (warm) reported. Both include parsing the query MathML.
+
+| | BM25 tree_pairs_unified | Fine-tuned GNN (gnn_ft_final) |
+|---|---|---|
+| Build | 10.8 min (src.baselines.bm25.build, 12 workers, terms + counts + weights; 621 s counting) | corpus encoding 28,683 formulas/s → 4.9 min for 8,416,812 (500k-formula sample, batch 4096) |
+| Size | 2.2 GB index (du); load 54.2 s | 4.31 GB fp16 embeddings (8,416,812 × 256); checkpoint 147 MB; graph store 3.3 GB |
+| Query, pass 1 (cold) | median 627 ms, p95 1,151 ms | median 17.5 ms (one 3.9 s outlier = CUDA warm-up) |
+| Query, pass 3 (warm) | median 351 ms, mean 354 ms, p95 497 ms, max 629 ms (1 CPU thread, scipy sparse) | median 17.5 ms, mean 17.6 ms, p95 18.0 ms (graph + encode + exact top-1000 on GPU) |
+| Parameters | — | 12,761,602 |
+
+Notes:
+- GNN search timed with random unit vectors of the real corpus shape (search cost is value-independent): the cached
+  embeddings for finetune_final are gone; only checkpoints/pretrain_rename04/best_rename04_corpus.npy exists.
+- Training time not recovered: checkpoints/*/log.jsonl not found on Ant.
+- BM25 is ~20× slower per query than the GNN on GPU. Likely cause (not measured): no dynamic pruning, and generalized
+  terms have very long postings lists. Paper: BM25's advantages are no training data, no GPU, half the size — not speed.
+
+### BM25 query profile (2026-12-12; `~/formula-search/logs/paper/bm25_profile.txt` on Ant)
+
+bm25_tree_pairs_unified, 100 ARQMath-3 topics, warm pass, medians (max): term extraction 0.3 ms (0.6); column
+slice/copy 132.6 ms (766.7); sparse matvec 135.9 ms (310.1); top-k (flatnonzero + argpartition over 8.4M) 91.8 ms
+(123.8). Postings read per query: median 107,531,104 (max 209,856,579); distinct query terms median 70.5 (max 187).
+
+Longest postings lists: S~u mi:VAR 7,898,802 (94% of formulas); O~u ci:VAR 7,749,708; O~u cn:NUM 5,925,932;
+S~u mn:NUM 5,925,925; O times: = O~u times: 5,366,990; O eq: = O~u eq: 4,627,695; S~u mo:= = S mo:= 4,627,647.
+
+Finding (design quirk, disclose in paper): the unified level copies every node and pair term, so terms with no
+variable or number get an identical duplicate (same df) and count twice in generalized indexes. Generalization
+gains therefore mix cross-renaming matches with extra weight on variable-free structure; not separated.
+Ablation to separate them: add a unified copy only when the term changes (one-line change in
+src/baselines/terms.py `_tree_terms`), rebuild (~11 min), rerun dev/test.

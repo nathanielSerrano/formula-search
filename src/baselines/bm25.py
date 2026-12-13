@@ -38,7 +38,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 import scipy.sparse as sp
 
-from src.baselines.terms import LEVELS, SCHEMES, TREE_SCHEMES, formula_terms, slt_symbol_terms
+from src.baselines.terms import LEVELS, SCHEMES, TREE_SCHEMES, formula_terms
 from src.data.paths import PROCESSED_DIR, REPO_ROOT, VISUAL_INDEX_DIR
 from src.data.topics import load_topics
 from src.data.visual_index import iter_batches
